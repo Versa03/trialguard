@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: trialguard
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "7860"
+      - key: TRIALGUARD_LLM_API_KEY
+        sync: false

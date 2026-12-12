@@ -17,4 +17,4 @@ RUN chown -R user /app
 USER user
 
 EXPOSE 7860
-CMD ["uvicorn", "trialguard.app:app", "--host", "0.0.0.0", "--port", "7860", "--proxy-headers", "--forwarded-allow-ips", "*"]
+CMD ["sh", "-c", "uvicorn trialguard.app:app --host 0.0.0.0 --port ${PORT:-7860} --proxy-headers --forwarded-allow-ips '*'"]
