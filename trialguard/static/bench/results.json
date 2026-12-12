@@ -1,0 +1,95 @@
+{
+  "about": "Outcome-switching benchmark results, rescored from the committed files in bench/results/. No paper text.",
+  "generated_by": "scripts/build_bench_json.py",
+  "holdout": {
+    "baseline_source_commit": "e9c8651",
+    "comparison": "Both arms rescored on the 8 trials they both scored.",
+    "llm_only_baseline": {
+      "novel_count_mae": 5.125,
+      "outcome_decision_stability": 0.838,
+      "outcome_macro_f1": 0.771,
+      "quote_alignment": null,
+      "trial_balanced_accuracy": 1.0,
+      "trial_mcc": 1.0,
+      "trial_stability": 1.0,
+      "trials_scored": 12,
+      "usd_per_paper_per_run": 0.00057
+    },
+    "n_outcome_decisions": 21,
+    "n_trials": 8,
+    "note": "On the holdout, the LLM-only baseline beats TrialGuard on outcome accuracy (macro-F1 0.771 vs 0.596).",
+    "per_class": [
+      {
+        "arm": "TrialGuard",
+        "category": "MISSING_PRIMARY",
+        "f1": 1.0,
+        "precision": 1.0,
+        "predicted": 1,
+        "recall": 1.0,
+        "support": 1
+      },
+      {
+        "arm": "TrialGuard",
+        "category": "MISSING_SECONDARY",
+        "f1": 0.0,
+        "precision": 0.0,
+        "predicted": 5,
+        "recall": 0.0,
+        "support": 2
+      },
+      {
+        "arm": "TrialGuard",
+        "category": "REPORTED",
+        "f1": 0.788,
+        "precision": 0.867,
+        "predicted": 15,
+        "recall": 0.722,
+        "support": 18
+      },
+      {
+        "arm": "LLM-only baseline",
+        "category": "MISSING_PRIMARY",
+        "f1": 1.0,
+        "precision": 1.0,
+        "predicted": 1,
+        "recall": 1.0,
+        "support": 1
+      },
+      {
+        "arm": "LLM-only baseline",
+        "category": "MISSING_SECONDARY",
+        "f1": 0.4,
+        "precision": 0.333,
+        "predicted": 3,
+        "recall": 0.5,
+        "support": 2
+      },
+      {
+        "arm": "LLM-only baseline",
+        "category": "REPORTED",
+        "f1": 0.914,
+        "precision": 0.941,
+        "predicted": 17,
+        "recall": 0.889,
+        "support": 18
+      }
+    ],
+    "scope": "Macro-F1, novel-count MAE and trial metrics are rescored on the 8 common trials; outcome-decision stability, trial stability, quote alignment and cost come from each arm's own scored run.",
+    "source_commit": "811e431",
+    "trialguard": {
+      "novel_count_mae": 10.0,
+      "outcome_decision_stability": 0.735,
+      "outcome_macro_f1": 0.596,
+      "quote_alignment": 0.986,
+      "trial_balanced_accuracy": 1.0,
+      "trial_mcc": 1.0,
+      "trial_stability": 1.0,
+      "trials_scored": 8,
+      "usd_per_paper_per_run": 0.00539
+    }
+  },
+  "inputs": [
+    "holdout-fulltext-baseline.json",
+    "holdout-fulltext.json"
+  ]
+}
