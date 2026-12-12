@@ -677,6 +677,68 @@ def timepoint_days(text: str) -> list[int]:
     return days
 
 
+# A paper names the statistical analysis beside the measure ("time 100 m test (Friedman comparison across groups)").
+# That says how the outcome was analysed, not a different measure, so restatement comparison drops it. Only text made
+# entirely of analysis vocabulary is dropped: a comparison that names another measure ("weight vs baseline", "pain on
+# movement vs pain at rest"), a comparator ("response rate vs placebo") or a scale ("(Friedman Ataxia Rating Scale)")
+# changes what was measured and is kept.
+_STAT_NAME = re.compile(
+    r"\b(?:friedman|wilcoxon(?:[\s-]+(?:signed[\s-]+rank|rank[\s-]+sum))?|mann[\s-]+whitney(?:\s+u)?|"
+    r"kruskal[\s-]+wallis|ancova|anova|t[\s-]?test|chi[\s-]?squared?|fisher(?:'s)?(?:\s+exact)?|mcnemar|"
+    r"log[\s-]?rank|kaplan[\s-]?meier)\b",
+    re.IGNORECASE,
+)
+_ANALYSIS_TRIGGER = re.compile(r"\b(?:comparisons?|compared|versus|vs)\b\.?", re.IGNORECASE)
+_ANALYSIS_VOCABULARY = frozenset(
+    {"statisticaltest", "comparison", "comparisons", "compared", "to", "with", "against", "versus", "vs", "across",
+     "between", "among", "of", "group", "groups", "arm", "arms", "cohort", "cohorts", "each", "other", "all", "the",
+     "and", "test", "tests", "analysis", "p", "value", "values", "paired", "unpaired",
+     "repeated", "measures"}
+)
+
+
+_ARM_WORDS = frozenset({"group", "groups", "arm", "arms", "cohort", "cohorts"})
+_NUMBER_WORDS = frozenset({"one", "two", "three", "four", "five", "six", "i", "ii", "iii", "iv"})
+
+
+def _is_analysis(text: str) -> bool:
+    marked = _STAT_NAME.sub(" statisticaltest ", text.lower())
+    marked = re.sub(r"\b(?:one|two)[\s-]+way\b", " analysis ", marked)
+    words = re.findall(r"[a-z]+|\d+(?:\.\d+)?", marked)
+    if not words or not (_ANALYSIS_TRIGGER.search(marked) or "statisticaltest" in words):
+        return False
+    # A group, arm or cohort followed by a label ("vs Group B", "Group A vs. Group C", "arm 1") names the arms being
+    # compared, which says which report this is, not how it was analysed. Without a label ("comparison across groups")
+    # it is plain analysis vocabulary.
+    for w, nxt, after in zip(words, words[1:], [*words[2:], ""]):
+        p_value = nxt == "p" and (after == "value" or after[:1].isdigit())
+        if w in _ARM_WORDS and not p_value and (len(nxt) == 1 or nxt[0].isdigit() or nxt in _NUMBER_WORDS):
+            return False
+        if nxt in _ARM_WORDS and w == "test":  # "vs test group" names an arm
+            return False
+    # P-values ("Friedman, p = 0.003") are numbers; on their own ("week 12 vs 24") they compare timepoints, which is
+    # not an analysis annotation.
+    labelled = "statisticaltest" in words or bool(_ARM_WORDS & set(words))
+    return all(w in _ANALYSIS_VOCABULARY or (labelled and w[0].isdigit()) for w in words)
+
+
+def strip_analysis(measure: str) -> str:
+    """The measure without a trailing or parenthesised analysis annotation; unchanged when unsure."""
+    text = re.sub(
+        r"\(([^()]*)\)", lambda m: " " if _is_analysis(m.group(1)) else m.group(0), measure
+    )
+    starts = sorted({m.start() for m in (*_STAT_NAME.finditer(text), *_ANALYSIS_TRIGGER.finditer(text))})
+    for start in starts:
+        if _is_analysis(text[start:]):
+            text = text[:start]
+            break
+    return text.strip() or measure
+
+
+def _restatement_text(measure: str, definitions: dict[str, str]) -> str:
+    return _canonical_text(_expand_inline_acronyms(strip_analysis(measure).replace("/", " slash "), definitions))
+
+
 def _make_outcome(
     *,
     source_id: str,
@@ -690,6 +752,7 @@ def _make_outcome(
     components: frozenset[str],
     kind: str = "endpoint",
     time_frame: str = "",
+    restatement_text: str = "",
 ) -> CanonicalOutcome:
     return CanonicalOutcome(
         source_id=source_id,
@@ -704,6 +767,7 @@ def _make_outcome(
         components=components,
         kind=kind,
         time_frame=time_frame,
+        restatement_text=restatement_text,
     )
 
 
@@ -765,6 +829,7 @@ def canonicalize_registered(
             is_composite=is_composite,
             components=components,
             time_frame=o.time_frame,
+            restatement_text=_restatement_text(source, definitions),
         )
         for timepoint in timepoints
     )
@@ -800,6 +865,7 @@ def canonicalize_reported(
         is_composite=is_composite,
         components=components,
         kind=o.outcome.kind,
+        restatement_text=_restatement_text(measure, definitions),
     )
 
 

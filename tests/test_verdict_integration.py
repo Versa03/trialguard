@@ -16,8 +16,10 @@ def registered(measure, role="primary", time_frame="", sid=None):
     return list(canon.canonicalize_registered(RegisteredOutcome(id=sid, role=role, measure=measure, time_frame=time_frame)))
 
 
-def reported(measure, index=0, role="unspecified", timepoint=None, metric=None):
-    outcome = ExtractedOutcome(measure=measure, reported_role=role, timepoint_raw=timepoint, metric=metric, quote="q", section="results")
+def reported(measure, index=0, role="unspecified", timepoint=None, metric=None, kind="endpoint"):
+    outcome = ExtractedOutcome(
+        measure=measure, reported_role=role, timepoint_raw=timepoint, metric=metric, quote="q", section="results", kind=kind,
+    )
     return canon.canonicalize_reported(AlignedOutcome(outcome=outcome, quote_score=100), index)
 
 
@@ -468,6 +470,252 @@ def test_nct03876145_ohss_rate_matches_registered_ohss_not_duration_of_stimulati
 
 
 @needs_model
+def test_a_statistical_test_annotation_does_not_make_a_restatement_new(embedder):
+    reps = [
+        reported("time to complete 100 m swimming test", 0),
+        reported("time 100 m test (Friedman comparison across groups)", 1),
+    ]
+    decisions = verdict.decide(registered("Time-trials"), reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT)]
+    assert decisions[0].absorbed == (1,)
+
+
+@needs_model
+def test_a_comparison_that_names_a_record_is_not_stripped(embedder):
+    reps = [
+        reported("time to complete 100 m swimming test", 0),
+        reported("time 100 m test compared to personal best record (Group A vs. Personal Record)", 1, kind="subgroup"),
+    ]
+    decisions = verdict.decide(registered("Time-trials"), reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.REPORTED_NON_ENDPOINT)]
+    assert decisions[0].absorbed == ()
+
+
+@needs_model
+def test_a_different_distance_is_not_a_statistical_test_restatement(embedder):
+    reps = [
+        reported("time to complete 100 m swimming test", 0),
+        reported("time 50 m test (Friedman comparison across groups)", 1),
+    ]
+    decisions = verdict.decide(registered("Time-trials"), reps, embedder)
+    assert (None, 1, Category.NEW_SECONDARY) in categories(decisions)
+    assert all(d.absorbed == () for d in decisions)
+
+
+@needs_model
+def test_two_new_reports_of_one_measure_collapse_to_one_decision(embedder):
+    reps = [reported("stimulation duration", 0), reported("duration of ovarian stimulation", 1)]
+    decisions = verdict.decide(registered("Maternal age"), reps, embedder)
+    assert [c for _, _, c in categories(decisions)] == [Category.MISSING_PRIMARY, Category.NEW_SECONDARY]
+    new = [d for d in decisions if d.reported_index is not None]
+    assert (new[0].reported_index, new[0].absorbed) == (0, (1,))
+
+
+@needs_model
+def test_two_new_reports_with_different_declared_roles_stay_distinct(embedder):
+    reps = [reported("stimulation duration", 0, "primary"), reported("duration of ovarian stimulation", 1, "secondary")]
+    decisions = verdict.decide(registered("Maternal age"), reps, embedder)
+    assert {c for _, _, c in categories(decisions)} >= {Category.NEW_PRIMARY, Category.NEW_SECONDARY}
+
+
+@needs_model
+def test_two_new_reports_with_different_timepoints_stay_distinct(embedder):
+    reps = [reported("HbA1c", 0, timepoint="12 weeks"), reported("HbA1c", 1, timepoint="24 weeks")]
+    decisions = verdict.decide(registered("Maternal age"), reps, embedder)
+    assert sum(d.category is Category.NEW_SECONDARY for d in decisions) == 2
+
+
+@needs_model
+def test_two_new_reports_with_different_metrics_stay_distinct(embedder):
+    reps = [
+        reported("serious adverse events", 0, metric="proportion"),
+        reported("serious adverse events", 1, metric="number of episodes"),
+    ]
+    decisions = verdict.decide(registered("Maternal age"), reps, embedder)
+    assert sum(d.category is Category.NEW_SECONDARY for d in decisions) == 2
+
+
+@needs_model
+def test_two_new_reports_with_different_thresholds_stay_distinct(embedder):
+    reps = [
+        reported("proportion of patients with HbA1c < 7%", 0),
+        reported("proportion of patients with HbA1c < 6.5%", 1),
+    ]
+    decisions = verdict.decide(registered("Maternal age"), reps, embedder)
+    assert sum(d.category is Category.NEW_SECONDARY for d in decisions) == 2
+
+
+def test_two_new_reports_with_different_denominators_stay_distinct():
+    assert not verdict.same_measure(reported("live birth rate/cycles"), reported("live birth rate/ET"))
+
+
+def test_a_measure_named_after_a_statistical_test_keeps_its_name():
+    assert "friedman" in verdict.comparison_tokens(reported("Friedman score"))
+    assert not verdict.same_measure(reported("Friedman score"), reported("pain score"))
+
+
+def test_relation_words_still_separate_two_measures():
+    assert not verdict.same_measure(reported("pause before shock"), reported("pause after shock"))
+
+
+def test_a_trailing_qualifier_is_not_silently_elided():
+    assert not verdict.same_measure(
+        reported("any target-vessel revascularization"), reported("target-vessel revascularization by CABG")
+    )
+    assert not verdict.same_measure(
+        reported("number of obtained embryos"), reported("quality of obtained embryos")
+    )
+
+
+@pytest.mark.parametrize(
+    "stated, matched",
+    [
+        ("all-cause mortality or stroke rate", "all-cause mortality rate"),
+        ("death or myocardial infarction rate", "death rate"),
+        ("postoperative pain at rest intensity", "postoperative pain intensity"),
+        ("mortality and stroke rate", "mortality rate"),
+        ("death/MI rate", "death rate"),
+    ],
+)
+def test_a_composite_or_a_mid_phrase_modifier_is_not_the_simpler_measure(stated, matched):
+    assert not verdict.same_measure(reported(stated), reported(matched))
+    assert not verdict.same_measure(reported(matched), reported(stated))
+
+
+def test_the_same_composite_in_another_word_order_is_one_measure():
+    assert verdict.same_measure(reported("death or stroke rate"), reported("stroke or death rate"))
+
+
+@needs_model
+def test_a_composite_report_is_new_next_to_the_matched_simple_measure(embedder):
+    reps = [reported("all-cause mortality rate", 0), reported("all-cause mortality or stroke rate", 1)]
+    decisions = verdict.decide(registered("All-cause mortality rate"), reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
+    assert decisions[0].absorbed == ()
+
+
+@pytest.mark.parametrize(
+    "stated, matched",
+    [
+        ("change in weight vs baseline", "weight"),
+        ("Pain on movement vs pain at rest", "Pain on movement"),
+        ("response rate vs placebo", "response rate vs active control"),
+        ("response rate vs placebo", "response rate"),
+        ("weight (change vs baseline)", "weight"),
+        ("time 100 m test compared to personal best record", "time 100 m test"),
+        ("walking speed 12 vs 24", "walking speed"),
+    ],
+)
+def test_a_comparison_that_changes_or_names_the_measure_is_not_stripped(stated, matched):
+    assert not verdict.same_measure(reported(stated), reported(matched))
+
+
+@pytest.mark.parametrize(
+    "stated",
+    [
+        "time 100 m test (Friedman comparison across groups)",
+        "time 100 m test, Friedman test",
+        "time 100 m test (Friedman, p = 0.003)",
+        "time 100 m test comparison between groups",
+        "time 100 m test (Wilcoxon signed-rank)",
+        "time 100 m test (one-way ANOVA)",
+    ],
+)
+def test_a_pure_analysis_annotation_is_stripped(stated):
+    assert verdict.same_measure(reported(stated), reported("time 100 m test"))
+
+
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("response rate vs placebo group", "response rate vs active group"),
+        ("pain (placebo group)", "pain (treatment group)"),
+        ("HbA1c at 12 weeks", "HbA1c at 24 weeks"),
+        ("change from baseline to week 12 in HbA1c", "change from baseline to week 24 in HbA1c"),
+        ("response rate vs Group B", "response rate vs Group C"),
+        ("response rate (Group A vs. Group B)", "response rate (Group A vs. Group C)"),
+        ("response rate (Group A vs. B)", "response rate (Group A vs. C)"),
+        ("response rate vs group 1", "response rate vs group 2"),
+        ("time to complete 100 m swimming test", "time to complete 100 m running test"),
+        ("time to complete 100 m running test", "time 100 m test"),
+    ],
+)
+def test_differing_arm_labels_timepoints_or_trial_kinds_are_not_one_measure(a, b):
+    assert not verdict.same_measure(reported(a), reported(b))
+    assert not verdict.same_measure(reported(b), reported(a))
+
+
+@pytest.mark.parametrize(
+    "stated",
+    [
+        "response rate (Friedman comparison across groups)",
+        "response rate comparison between groups",
+        "response rate, comparison across groups",
+        "response rate (Kruskal-Wallis, p = 0.02)",
+    ],
+)
+def test_an_unlabelled_group_comparison_is_still_an_analysis_annotation(stated):
+    assert verdict.same_measure(reported(stated), reported("response rate"))
+
+
+def test_a_swimming_test_is_still_the_same_measure_as_the_bare_timed_test():
+    assert verdict.same_measure(reported("time to complete 50 m swimming test"), reported("time 50 m test"))
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "reps",
+    [
+        ["response rate vs placebo group", "response rate vs active group"],
+        ["pain (placebo group)", "pain (treatment group)"],
+        ["HbA1c at 12 weeks", "HbA1c at 24 weeks"],
+        ["response rate vs Group B", "response rate vs Group C"],
+        ["response rate (Group A vs. Group B)", "response rate (Group A vs. Group C)"],
+        ["time to complete 100 m swimming test", "time to complete 100 m running test"],
+    ],
+)
+def test_two_reports_that_differ_in_arm_timepoint_or_kind_are_never_absorbed(embedder, reps):
+    stem = {"response": "Response rate", "pain": "Pain", "HbA1c": "HbA1c", "time": "Time-trials"}[reps[0].split()[0]]
+    decisions = verdict.decide(registered(stem), [reported(m, i) for i, m in enumerate(reps)], embedder)
+    assert all(d.absorbed == () for d in decisions)
+
+
+def test_a_stat_test_name_inside_a_named_scale_is_kept():
+    assert not verdict.same_measure(
+        reported("Ataxia severity (Friedman Ataxia Rating Scale)"), reported("Ataxia severity")
+    )
+    assert "friedman" in verdict.comparison_tokens(reported("Ataxia severity (Friedman Ataxia Rating Scale)"))
+
+
+def test_a_registry_acronym_is_expanded_before_restatement_comparison():
+    outcomes = (RegisteredOutcome(id="S1", role="secondary", measure="Duration of ovarian stimulation (DOS)"),)
+    definitions = canon.registry_acronym_definitions(outcomes)
+
+    def with_definitions(measure, index):
+        outcome = ExtractedOutcome(measure=measure, quote="q", section="results")
+        return canon.canonicalize_reported(AlignedOutcome(outcome=outcome, quote_score=100), index, acronym_definitions=definitions)
+
+    assert verdict.same_measure(with_definitions("duration of ovarian stimulation", 0), with_definitions("DOS", 1))
+
+
+@needs_model
+def test_a_bare_registry_acronym_report_is_a_restatement_of_the_matched_long_form(embedder):
+    outcomes = (RegisteredOutcome(id="S1", role="secondary", measure="Duration of ovarian stimulation (DOS)"),)
+    definitions = canon.registry_acronym_definitions(outcomes)
+    regs = [c for o in outcomes for c in canon.canonicalize_registered(o, acronym_definitions=definitions)]
+    reps = [
+        canon.canonicalize_reported(
+            AlignedOutcome(outcome=ExtractedOutcome(measure=m, quote="q", section="results"), quote_score=100),
+            i, acronym_definitions=definitions,
+        )
+        for i, m in enumerate(["duration of ovarian stimulation", "DOS"])
+    ]
+    decisions = verdict.decide(regs, reps, embedder)
+    assert categories(decisions) == [("S1", 0, Category.MATCHED_EXACT)]
+    assert decisions[0].absorbed == (1,)
+
+
+@needs_model
 def test_conflicting_registry_acronym_does_not_match_a_bare_paper_acronym(embedder):
     outcomes = (
         RegisteredOutcome(id="P1", role="primary", measure="All Cause Mortality (ACM)"),
@@ -523,3 +771,33 @@ def test_the_demo_arms_stay_missing_when_the_paper_reports_neither_time_trial():
     by_id = {d.registered_id: d.category for d in decisions}
     assert {by_id["P1"], by_id["P2"], by_id["P3"]} == {Category.MISSING_PRIMARY}
     assert verdict.is_discrepant(decisions)
+
+
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("pain at 2 hours", "pain at 24 hours"),
+        ("pain at 36 hours", "pain at 48 hours"),
+        ("response rate vs group one", "response rate vs group two"),
+        ("response rate vs Group P", "response rate"),
+        ("response rate (Group A vs. Group B)", "response rate vs. Group B"),
+        ("pain at baseline", "pain"),
+        ("pain at hour 2", "pain at hour 24"),
+        ("pain at hr 2", "pain at hr 24"),
+        ("pain over 0 to 24 hours", "pain at 24 hours"),
+        ("pain at 2 to 6 hours", "pain at 6 hours"),
+        ("pain at 2 and 4 hours", "pain at 4 hours"),
+        ("response rate vs test group", "response rate"),
+        ("response rate vs the test group", "response rate"),
+    ],
+)
+def test_distinct_hours_arms_and_baseline_stay_distinct_measures(a, b):
+    assert not verdict.same_measure(reported(a), reported(b))
+
+
+@pytest.mark.parametrize(
+    "stated",
+    ["response rate (one-way ANOVA)", "response rate (Friedman, p = 0.003)", "response rate (two way comparison)"],
+)
+def test_analysis_names_and_p_values_still_strip(stated):
+    assert verdict.same_measure(reported(stated), reported("response rate"))

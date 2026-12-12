@@ -114,6 +114,9 @@ class CanonicalOutcome(Frozen):
     components: frozenset[str] = frozenset()  # canonical component texts when is_composite
     kind: ReportedKind = "endpoint"  # what the paper presents the reported outcome as
     time_frame: str = ""  # registered outcomes only: the registry's time frame text, as written
+    # `text` with the analysis annotation removed ("(Friedman comparison across groups)"), acronyms expanded, "/" kept
+    # as a word. Only restatement comparison reads it; empty means "same as text".
+    restatement_text: str = ""
 
 
 class Category(StrEnum):
@@ -151,7 +154,7 @@ class Decision(Frozen):
     registered_id: str | None = None
     reported_index: int | None = None
     trace: ScoreTrace | None = None
-    absorbed: tuple[int, ...] = ()  # reported indices that are extra registered timepoints of this outcome
+    absorbed: tuple[int, ...] = ()  # reported indices this decision explains (extra timepoints or restatements)
 
 
 class Usage(Frozen):

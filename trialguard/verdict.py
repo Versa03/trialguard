@@ -110,6 +110,34 @@ TIMED_TRIAL = re.compile(
 )
 
 
+# Restatement compares what was measured, not how it was phrased: "time to complete 100 m swimming test" and
+# "time 100 m test" are one measure. The distance survives as its own tokens, so 50 m and 100 m stay apart.
+DISTANCE_UNIT = {
+    "km": "km", "kilometer": "km", "kilometers": "km", "kilometre": "km", "kilometres": "km",
+    "m": "m", "meter": "m", "meters": "m", "metre": "m", "metres": "m",
+    "yard": "yd", "yards": "yd", "mile": "mi", "miles": "mi",
+}
+COMPARISON_TIMED_TRIAL = re.compile(
+    r"\btime trials?\b"
+    r"|\btime(?: to complete)?(?: (?:the|a|an))? (?P<num>\d+(?:\.\d+)?) ?"
+    r"(?P<unit>km|m|kilometers?|kilometres?|meters?|metres?|yards?|miles?)\b"
+    r"(?: (?:swim(?:ming)? )?(?:test|trial|race))?"
+)
+# Words that only say what kind of thing was measured; two reports sharing nothing but these are not one measure.
+GENERIC_MEASURE_TOKENS = frozenset(
+    {"test", "tests", "trial", "trials", "race", "races", "timedtrial", "score", "scores", "level", "levels",
+     "value", "values", "result", "results", "measure", "measures", "outcome", "outcomes", "group", "groups"}
+)
+# Dropped as stopwords when matching, but they separate two measures ("pause before shock" vs "pause after
+# shock", "mortality or stroke" vs "mortality", "rate/cycles" vs "rate/ET"), so restatement comparison keeps them.
+RELATIONAL_WORDS = frozenset(
+    {"before", "after", "during", "with", "without", "prior", "pre", "post", "until", "versus", "vs", "or", "and",
+     "plus", "per", "slash"}
+)
+# A paper may name a word once and leave it out elsewhere; these are the agreed shorter forms.
+AGREED_ELISIONS = re.compile(r"\bovarian (?=stimulation\b)")
+
+
 class Embedder(Protocol):
     def embed(self, texts: list[str]) -> np.ndarray: ...
 
@@ -240,6 +268,76 @@ def metric_changed(reg: CanonicalOutcome, rep: CanonicalOutcome) -> bool:
     return known_metric(reg) and known_metric(rep) and reg.metric_class is not rep.metric_class
 
 
+def _timed_trial_detail(match: re.Match[str]) -> str:
+    if match.group("num") is None:
+        return " timedtrial "
+    return f" timedtrial {match.group('num')} {DISTANCE_UNIT[match.group('unit')]} "
+
+
+def _timepoint_token(match: re.Match[str]) -> str:
+    # Hours are kept at hour resolution: canon rounds them to days, and "2 hours" is not "24 hours".
+    if re.search(r"\d\s*h\b|\b(?:hrs?|hours?)\b", match.group(0), re.IGNORECASE):
+        return f" tph{'x'.join(re.findall(r'\d+(?:\.\d+)?', match.group(0)))} "
+    days = canon.timepoint_days(match.group(0))
+    return f" tp{'x'.join(map(str, days))} " if days else match.group(0)
+
+
+def _comparison_words(o: CanonicalOutcome) -> tuple[str, ...]:
+    """Ordered content words for deciding whether two reports state the same measure.
+
+    Read from the canonical text with only the analysis annotation removed, so registry acronyms are expanded.
+    Arm labels and timepoint phrases stay: a report for the placebo group is not one for the active group, and
+    "at 12 weeks" is not "at 24 weeks" even when no timepoint field was extracted. A timepoint phrase becomes a
+    token of its length in days, so "12 weeks" and "84 days" agree.
+    """
+    text = COMPARISON_TIMED_TRIAL.sub(_timed_trial_detail, o.restatement_text or o.text)
+    text = AGREED_ELISIONS.sub("", text)
+    text = FRAMING.sub(" ", TIMEPOINT.sub(_timepoint_token, text))
+    # An arm label survives as one token: "Group A" would otherwise lose "a" as a stopword.
+    text = re.sub(r"\b(group|arm|cohort)s?\s+([a-z0-9]+)\b", r"\1 \1\2", text, flags=re.IGNORECASE)
+    stop = canon._stopwords() - RELATIONAL_WORDS
+    # A bare "baseline" names a timepoint; "change from baseline" framing is already removed above.
+    framing = FRAMING_TOKENS - RELATIONAL_WORDS - {"baseline"}
+    return tuple(
+        word
+        for word in (canon._singular(token) for token in text.split())
+        if word and word not in stop and word not in framing
+    )
+
+
+def comparison_tokens(o: CanonicalOutcome) -> frozenset[str]:
+    return frozenset(_comparison_words(o))
+
+
+def same_measure(a: CanonicalOutcome, b: CanonicalOutcome) -> bool:
+    """One measure stated twice: after removing the analysis annotation, the same words in any order, the same
+    metric, cutoffs and composite structure ("duration of ovarian stimulation" and "stimulation duration", "time to
+    complete 100 m swimming test" and "time 100 m test").
+
+    One side with an extra content word is a different measure, however small the word: "all-cause mortality or
+    stroke" is not "all-cause mortality", "pain at rest intensity" is not "pain intensity". A composite on one side
+    only, or with other components, is a different measure.
+    """
+    if metric_changed(a, b) or canon.conflict(a, b) or threshold_conflict(a, b):
+        return False
+    if a.is_composite != b.is_composite or (a.is_composite and a.components != b.components):
+        return False
+    ta, tb = comparison_tokens(a), comparison_tokens(b)
+    return ta == tb and bool(ta - GENERIC_MEASURE_TOKENS - RELATIONAL_WORDS)
+
+
+def _same_new_measure(a: CanonicalOutcome, b: CanonicalOutcome) -> bool:
+    """Two unmatched reports are duplicates when they state one measure with the same declared role and
+    timepoint. A timepoint known on one side only is not folded away: that could hide a second, later report."""
+    if "unspecified" not in (a.role, b.role) and a.role != b.role:
+        return False
+    if (a.timepoint_days is None) != (b.timepoint_days is None):
+        return False
+    if a.timepoint_days is not None and not timepoints_agree(a.timepoint_days, b.timepoint_days):
+        return False
+    return same_measure(a, b)
+
+
 def timepoint_changed(reg: CanonicalOutcome, rep: CanonicalOutcome) -> bool:
     return (
         reg.timepoint_days is not None
@@ -342,9 +440,7 @@ def is_restatement(
     """
     if "unspecified" not in (rep.role, twin.role) and rep.role != twin.role:
         return False
-    if measure_tokens(rep) != measure_tokens(twin) or metric_changed(twin, rep):
-        return False
-    if canon.conflict(twin, rep) or threshold_conflict(twin, rep):
+    if not same_measure(rep, twin):
         return False
     a, b = rep.timepoint_days, twin.timepoint_days
     if a is not None and b is not None:
@@ -445,8 +541,9 @@ def decide(
     A registered entry split into several timepoints is one row in the assignment, so it can take at most one
     reported outcome and cannot steal another outcome's match. Further reports of the same measure at other
     registered timepoints, and restatements of the matched report, are listed in `absorbed` instead of being flagged
-    NEW. A role-less match is classified with the role its restatements declare. Components of a matched composite
-    are not NEW either. `suppress_missing` is set in abstract-only mode, where absence proves nothing.
+    NEW. Two unmatched reports of one measure collapse into a single NEW decision. A role-less match is classified
+    with the role its restatements declare. Components of a matched composite are not NEW either. `suppress_missing`
+    is set in abstract-only mode, where absence proves nothing.
     An unmatched registered outcome whose id is in `baseline_reported` is a baseline descriptor the paper presents
     in its baseline table: it is BASELINE_CHARACTERISTIC, not missing. The caller supplies that evidence.
     An unmatched arm of a measure whose sibling arm is matched (see `arm_siblings`) is REPORTED_FOR_ALL_ARMS and
@@ -497,6 +594,33 @@ def decide(
             out.append(Decision(category=category, major=is_major(category, role), registered_id=s))
 
     matched_composites = [registered[i] for i, _ in matches.values() if registered[i].is_composite]
+    # Papers state one new outcome more than once ("stimulation duration" / "duration of ovarian stimulation").
+    # Collapse such copies to one NEW decision; the copies are listed in its `absorbed`.
+    new_indices = [
+        j for j, rep in enumerate(reported)
+        if j not in explained
+        and (rep.kind == "endpoint" or rep.role == "primary")
+        and not any(canon.is_component_of(c, rep) for c in matched_composites)
+    ]
+    clusters: list[list[int]] = []
+    for j in new_indices:
+        for cluster in clusters:
+            # Every member, not just one: a chain of loose overlaps must not merge A with C through B, nor a
+            # declared primary with a declared secondary through a role-less copy.
+            if all(_same_new_measure(reported[j], reported[k]) for k in cluster):
+                cluster.append(j)
+                break
+        else:
+            clusters.append([j])
+    representative: dict[int, int] = {}
+    collapsed: dict[int, list[int]] = {}
+    for cluster in clusters:
+        # A declared primary takes over a role-less copy of the same measure; otherwise the first copy wins.
+        keep = min(cluster, key=lambda j: (0 if reported[j].role == "primary" else 1, j))
+        collapsed[keep] = sorted(k for k in cluster if k != keep)
+        for k in cluster:
+            representative[k] = keep
+
     for j, rep in enumerate(reported):
         if j in explained:
             continue
@@ -505,10 +629,13 @@ def decide(
         if rep.kind != "endpoint" and rep.role != "primary":
             category = Category.REPORTED_NON_ENDPOINT
         else:
-            if any(canon.is_component_of(c, rep) for c in matched_composites):
+            if representative.get(j) != j:
                 continue
             category = Category.NEW_PRIMARY if rep.role == "primary" else Category.NEW_SECONDARY
-        out.append(Decision(category=category, major=is_major(category, None), reported_index=j))
+        out.append(Decision(
+            category=category, major=is_major(category, None), reported_index=j,
+            absorbed=tuple(collapsed.get(j, ())),
+        ))
     return tuple(out)
 
 
