@@ -452,6 +452,13 @@ def test_build_prompt_covers_recall_edge_cases() -> None:
     assert '"table"' in prompt or '"other"' in prompt
 
 
+def test_build_prompt_excludes_baseline_characteristics_but_not_outcomes_measured_on_them() -> None:
+    prompt = build_prompt(make_paper())
+    assert "Do NOT extract baseline or demographic characteristics" in prompt
+    assert "only when the paper measures it as an outcome" in prompt
+    assert "List each distinct outcome once" in prompt
+
+
 def test_build_prompt_skips_references_section() -> None:
     paper = Paper(
         source="oa_xml",
