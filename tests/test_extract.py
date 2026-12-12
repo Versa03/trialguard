@@ -1084,3 +1084,60 @@ def test_transport_errors_never_carry_the_api_key() -> None:
     with pytest.raises(LLMError) as excinfo:
         client.complete_json("p", OUTCOME_SCHEMA)
     assert key not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("paper", "quote"),
+    [
+        ("The trial ran in 18 centres. Primary endpoint was all-cause mortality at 12 months.", "The primary endpoint was all-cause mortality at 12 months"),
+        ("Results showed non-all-cause mortality was 8%.", "all-cause mortality"),
+        ("Patients experienced non-fatal myocardial infarction at 12 months.", "fatal myocardial infarction at 12 months"),
+        ("All-cause mortality was 112.4% versus 15.1% at 12 months.", "12.4% versus 15.1% at 12 months"),
+        ("Mean HbA1c change was -1.5% at 24 weeks in active arm.", "1.5% at 24 weeks in active arm"),
+        ("Results: alpha-beta-gamma-delta-epsilon-all-cause-mortality. Done.", "all-cause-mortality"),
+        ("Results showed non-all-cause mortality was 8%.", "-all-cause mortality was 8%"),
+    ],
+)
+def test_aligned_spans_start_and_end_on_token_boundaries(paper: str, quote: str) -> None:
+    paper_norm = normalize_for_alignment(paper)
+    _, start, end = align_quote(paper_norm, quote)
+    if start is not None:
+        assert start == 0 or paper_norm[start - 1] == " "
+        assert end == len(paper_norm) or paper_norm[end] in " .,;:"
+
+
+@pytest.mark.parametrize(
+    "paper",
+    [
+        "Overall survival improved markedly at 2 years. A total of 5 patients died.",
+        "Overall survival improved markedly at 2 years. In the control arm it did not.",
+    ],
+)
+def test_short_next_sentence_starters_are_not_pulled_in(paper: str) -> None:
+    paper_norm = normalize_for_alignment(paper)
+    _, start, end = align_quote(paper_norm, "overall survival improved markedly at two years.")
+    assert start is None or paper_norm[start:end] == "overall survival improved markedly at 2 years"
+
+
+@pytest.mark.parametrize(("raw", "expected"), [(-5, 0), ("abc", 0), (True, 0), ("12", 12), (None, 0)])
+def test_token_counts_are_clamped(raw, expected) -> None:
+    body = completion_response('{"outcomes": []}')
+    body["usage"]["prompt_tokens"] = raw
+    _, usage = _client_returning(body).complete_json("p", OUTCOME_SCHEMA)
+    assert usage.input_tokens == expected
+
+
+def test_redacted_transport_error_does_not_chain_the_original() -> None:
+    key = "sk-or-chain-secret"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"failed for {key}", request=request)
+
+    client = OpenAICompatibleClient(httpx.Client(transport=httpx.MockTransport(handler)), api_key=key)
+    with pytest.raises(LLMError) as excinfo:
+        client.complete_json("p", OUTCOME_SCHEMA)
+    assert excinfo.value.__cause__ is None
+
+
+def test_explicit_nan_price_falls_back() -> None:
+    assert OpenAICompatibleClient(api_key="k", model="m", usd_per_mtok_in=float("nan")).usd_per_mtok_in == 0.05

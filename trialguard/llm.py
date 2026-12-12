@@ -106,7 +106,7 @@ class OpenAICompatibleClient:
             )
         except httpx.HTTPError as exc:
             message = str(exc).replace(self._api_key, "***") if self._api_key else str(exc)
-            raise LLMError(f"LLM request failed: {message}") from exc
+            raise LLMError(f"LLM request failed: {message}") from None
 
         if response.status_code >= 400:
             body = response.text
@@ -127,8 +127,8 @@ class OpenAICompatibleClient:
         usage_raw = data.get("usage")
         if not isinstance(usage_raw, dict):
             usage_raw = {}
-        input_tokens = max(0, int(usage_raw.get("prompt_tokens") or 0))
-        output_tokens = max(0, int(usage_raw.get("completion_tokens") or 0))
+        input_tokens = _token_count(usage_raw.get("prompt_tokens"))
+        output_tokens = _token_count(usage_raw.get("completion_tokens"))
         usd = _reported_cost(usage_raw.get("cost"))
         if usd is None:
             usd = (
@@ -199,9 +199,18 @@ def _reported_cost(raw: Any) -> float | None:
     return cost if math.isfinite(cost) and cost >= 0 else None
 
 
+def _token_count(raw: Any) -> int:
+    if isinstance(raw, bool):
+        return 0
+    try:
+        return max(0, int(raw or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _env_float(name: str, default: float, explicit: float | None) -> float:
     if explicit is not None:
-        return explicit
+        return explicit if math.isfinite(explicit) and explicit >= 0 else default
     raw = os.getenv(name)
     if raw is None or raw == "":
         return default

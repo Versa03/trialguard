@@ -62,20 +62,14 @@ _EDGE_PUNCT = ".,;:"
 
 
 def _token_starts_ends(paper_norm: str, lo: int, hi: int) -> tuple[list[int], list[int]]:
-    """Whitespace-token boundaries in [lo, hi], widened by one token on each side."""
-    starts = [m.start() for m in re.finditer(r"\S+", paper_norm[max(0, lo) : hi])]
-    starts = [lo + s for s in starts] if lo > 0 else starts
-    prev = paper_norm.rfind(" ", 0, max(0, lo - 1))
-    starts.append(prev + 1)
-    ends = []
-    for m in re.finditer(r"\S+", paper_norm):
-        if m.end() >= lo and m.start() <= hi:
-            ends.append(m.end())
-            starts.append(m.start())
-        elif m.start() > hi:
-            ends.append(m.end())
-            break
-    return sorted(set(starts)), sorted(set(ends))
+    """Whitespace-token starts and ends from one token before `lo` to one token after `hi`."""
+    before = paper_norm.rfind(" ", 0, lo)
+    wlo = paper_norm.rfind(" ", 0, max(before, 0)) + 1 if before > 0 else 0
+    after = paper_norm.find(" ", hi)
+    nxt = paper_norm.find(" ", after + 1) if after != -1 else -1
+    whi = len(paper_norm) if nxt == -1 else nxt
+    tokens = [(wlo + m.start(), wlo + m.end()) for m in re.finditer(r"\S+", paper_norm[wlo:whi])]
+    return [t[0] for t in tokens], [t[1] for t in tokens]
 
 
 def _best_token_span(paper_norm: str, quote_norm: str, start: int, end: int) -> tuple[float, int, int]:
@@ -100,7 +94,7 @@ def _best_token_span(paper_norm: str, quote_norm: str, start: int, end: int) -> 
 
 
 def _exact_word_match(paper_norm: str, quote_norm: str) -> int:
-    before = r"(?<![\w-])" if quote_norm[0].isalnum() else ""
+    before = r"(?<![\w-])" if quote_norm[0].isalnum() else r"(?<!\w)" if quote_norm[0] == "-" else ""
     after = r"(?![\w-])" if quote_norm[-1].isalnum() else ""
     match = re.search(before + re.escape(quote_norm) + after, paper_norm)
     return -1 if match is None else match.start()
