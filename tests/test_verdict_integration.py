@@ -218,6 +218,9 @@ def test_matching_text_strips_timepoints_but_keeps_measure_numbers(text, expecte
         ("HbA1c < 7.0%", "HbA1c < 7.0% (53 mmol/mol)"),
         ("Change From Baseline in DAS28 at Months 3, 6", "Change from baseline in DAS28 at 6 months"),
         ("Proportion of patients with weight loss over 24 weeks", "Proportion of patients with weight loss"),
+        ("Proportion of patients with >= 50% pain reduction for > 30 minutes", "Proportion of patients with >= 50% pain reduction"),
+        ("Proportion achieving HbA1c < 6.5% in patients with HbA1c >= 7% at baseline", "Proportion achieving HbA1c < 6.5%"),
+        ("HbA1c < 7.0% (< 53 mmol/mol)", "HbA1c < 7.0%"),
         ("SF-36 physical component score", "SF-36 physical component score at 12 weeks"),
         ("Change in HbA1c at 26 weeks", "HbA1c change from baseline to week 26"),
     ],
@@ -238,3 +241,51 @@ def test_decimal_cutoffs_are_compared_whole(embedder):
 def test_visit_numbers_are_timepoints():
     assert verdict.matching_text("change in hba1c at visit 4 week 24") == "hba1c"
     assert verdict.matching_text("change from baseline in das28 at months 3 6") == "das28"
+
+
+@pytest.mark.parametrize("text", ["morning stiffness > 30 minutes", "> 30 mins", "> 30 seconds", "> 24h", "> 30-day"])
+def test_durations_are_not_cutoffs(text):
+    assert verdict.cutoffs(registered(text)[0]) == {}
+
+
+def test_a_leading_timepoint_does_not_swallow_the_measure_number():
+    assert verdict.matching_text("at week 12 6 minute walk distance") == "6 minute walk distance"
+
+
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("DAS28 < 2.6.", "DAS28 < 3.2."),
+        ("mRS <= 2.", "mRS <= 1."),
+        ("PASI 75 and PASI 90", "PASI 75"),
+        ("ACR 20 and ACR 50", "ACR 20"),
+        ("grade 3 or grade 4 adverse events", "grade 4 adverse events"),
+        ("HbA1c < 7.0% in patients with HbA1c >= 8.0% at baseline", "HbA1c < 8.0%"),
+        ("HbA1c < 7.0%", "HbA1c > 8.0%"),
+        ("HbA1c < 7.0%", "HbA1c >= 7.0%"),
+        ("Weight loss >= 10%", "Weight loss < 5%"),
+        ("mRS <= 2", "mRS > 2"),
+        ("Grade 3/4 adverse events", "Grade 3 adverse events"),
+        ("PASI 75/90", "PASI 75"),
+    ],
+)
+def test_these_cutoff_pairs_veto(a, b):
+    assert verdict.threshold_conflict(registered(a)[0], reported(b)) == "different_threshold"
+
+
+def test_sentence_final_cutoff_is_read():
+    assert verdict.cutoffs(registered("HbA1c < 7.")[0]) == {"below": frozenset({7.0})}
+
+
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("Grade 3-4 adverse events", "Grade 3 or grade 4 adverse events"),
+        ("Grade 3 to 4 adverse events", "grade 3/4 adverse events"),
+        ("PASI 75 at week 16", "PASI 75 response at 16 weeks"),
+        ("PASI 75 and 12 weeks", "PASI 75"),
+        ("HbA1c < 7.0% in patients with HbA1c >= 8.0% at baseline", "HbA1c < 7.0%"),
+    ],
+)
+def test_these_cutoff_pairs_do_not_veto(a, b):
+    assert verdict.threshold_conflict(registered(a)[0], reported(b)) is None

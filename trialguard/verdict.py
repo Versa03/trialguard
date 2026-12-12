@@ -70,7 +70,9 @@ CONNECTIVES = frozenset({"in", "of", "at", "to", "for", "with", "from", "by", "o
 UNIT = r"(?:hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)"
 NUM = r"\d+(?:\.\d+)?"
 NUM_LIST = rf"{NUM}(?:\s*(?:,|and|or|&|to|-)\s*{NUM})*"
-UNIT_FIRST_LIST = rf"{NUM}(?:\s*(?:,|and|or|&|to|-)?\s*{NUM})*"
+# Canonical text drops commas ("months 3 6"), so a bare space may separate listed numbers, but not a number that
+# starts the measure itself ("week 12 6 minute walk distance").
+UNIT_FIRST_LIST = rf"{NUM}(?:\s*(?:,|and|or|&|to|-)?\s*{NUM}(?!\s*-?\s*(?!(?:and|or|in|of|at|to)\b)[a-z]))*"
 AFTER_EVENT = (
     r"(?:post[- ]?|after )(?:randomi[sz]ation|baseline|dos(?:e|ing)|treatment|surgery|operation|operative(?:ly)?|op"
     r"|infusion|injection|intervention|procedure|partum|delivery|discharge|transplant(?:ation)?|enrol?ment)\b"
@@ -143,29 +145,50 @@ def role_bonus(reg: CanonicalOutcome, rep: CanonicalOutcome) -> float:
     return ROLE_SAME if rep.role in ("primary", "secondary") and reg.role == rep.role else 0.0
 
 
-COMPARATOR = r"(?:<=|>=|\u2264|\u2265|<|>|at least|at most|less than|greater than|more than|below|above)"
-CUTOFF = re.compile(rf"{COMPARATOR}\s*({NUM})(?!\s*{UNIT}\b)")
-NAMED_CUTOFF = re.compile(r"\b(pasi|acr|easi|asas|grade)[\s-]*(\d+)\b")
+BELOW = r"(?:<=|\u2264|<|at most|less than|below)"
+ABOVE = r"(?:>=|\u2265|>|at least|greater than|more than|above)"
+DURATION = r"(?:{UNIT}|minutes?|mins?|seconds?|secs?|h)".format(UNIT=UNIT)
+CUTOFF = re.compile(rf"({BELOW}|{ABOVE})\s*({NUM})(?!\d)(?!\.\d)(?![\s-]*{DURATION}\b)")
+BELOW_RE = re.compile(BELOW)
+NAMED_CUTOFF = re.compile(
+    rf"\b(pasi|acr|easi|asas|grade)[\s-]*(\d+(?:\s*(?:/|-|\u2013|to|or|and)\s*\d+\b(?![\s-]*{DURATION}\b))*)\b"
+)
+DIRECTIONS = frozenset({"below", "above"})
 
 
 def cutoffs(o: CanonicalOutcome) -> dict[str, frozenset[float]]:
     """Explicit thresholds in the raw text, by family: comparator cutoffs ("< 7.0%") and named levels (PASI 75)."""
     raw = o.raw.lower()
     found: dict[str, set[float]] = {}
-    for value in CUTOFF.findall(raw):
-        found.setdefault("comparator", set()).add(float(value))
-    for family, value in NAMED_CUTOFF.findall(raw):
-        found.setdefault(family, set()).add(float(value))
+    for comparator, value in CUTOFF.findall(raw):
+        direction = "below" if BELOW_RE.fullmatch(comparator) else "above"
+        found.setdefault(direction, set()).add(float(value))
+    for family, values in NAMED_CUTOFF.findall(raw):
+        found.setdefault(family, set()).update(float(v) for v in re.findall(r"\d+", values))
     return {k: frozenset(v) for k, v in found.items()}
 
 
 def threshold_conflict(reg: CanonicalOutcome, rep: CanonicalOutcome) -> str | None:
     """PASI 75 vs PASI 90, HbA1c < 7% vs < 6.5%, grade 3 vs grade 4: the same kind of cutoff with different values.
 
-    Incidental numbers (95% CI, SF-36 v2, doses, age bands, scale ranges) are not cutoffs and never veto.
+    Incidental numbers (95% CI, SF-36 v2, doses, age bands, scale ranges) are not cutoffs and never veto. Named
+    levels (PASI, ACR, EASI, ASAS, grade) must match exactly. Comparator cutoffs are compared per direction, and one
+    side may carry extra ones (a restatement in other units, a second cutoff in the same direction): only sets where
+    neither contains the other veto. Known trade-off: "< 7% or < 6.5%" vs "< 6.5%" does not veto. A baseline
+    qualifier in the other direction ("HbA1c >= 8% at baseline") is keyed apart and cannot mask a "< 8%" switch.
+    Cutoffs only in opposite directions (< 7% vs >= 7%) veto. Level lists ("grade 3-4", "PASI 75/90") read every
+    level. Unit conversions with no shared value (LDL < 70 mg/dL vs < 1.8 mmol/L) veto.
     """
     a, b = cutoffs(reg), cutoffs(rep)
-    return "different_threshold" if any(a[k] != b[k] for k in a.keys() & b.keys()) else None
+    if a.keys() & DIRECTIONS and b.keys() & DIRECTIONS and not a.keys() & b.keys() & DIRECTIONS:
+        return "different_threshold"
+    for family in a.keys() & b.keys():
+        if family in ("below", "above"):
+            if not (a[family] <= b[family] or b[family] <= a[family]):
+                return "different_threshold"
+        elif a[family] != b[family]:
+            return "different_threshold"
+    return None
 
 
 def score_pair(reg: CanonicalOutcome, rep: CanonicalOutcome, cosine: float) -> ScoreTrace:
