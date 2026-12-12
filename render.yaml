@@ -13,3 +13,11 @@ services:
         value: "7860"
       - key: TRIALGUARD_LLM_API_KEY
         sync: false
+      - key: TRIALGUARD_LLM_BASE_URL
+        value: https://openrouter.ai/api/v1
+      - key: TRIALGUARD_LLM_MODEL
+        value: deepseek/deepseek-v4.1-flash
+      - key: TRIALGUARD_LLM_REASONING_EFFORT
+        value: none
+      - key: TRIALGUARD_DAILY_USD_CAP
+        value: "0.50"

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TrialGuard — outcome-switching audit</title>
+  <meta name="description" content="TrialGuard audits a clinical trial for outcome switching: registered outcomes vs reported outcomes, with verbatim evidence.">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div>
+        <p class="kicker">Agent Stack 48 · hackathon demo</p>
+        <h1>TrialGuard</h1>
+        <p class="tagline">Every verdict is deterministic. Every claim carries its evidence.</p>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="Sections">
+        <button class="tab is-active" data-tab="audit" type="button" role="tab" aria-selected="true">Audit</button>
+        <button class="tab" data-tab="benchmark" type="button" role="tab" aria-selected="false">Benchmark</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section id="panel-audit" class="panel" role="tabpanel">
+      <form id="audit-form" class="audit-form">
+        <label class="field">
+          <span class="field-label">Trial identifier</span>
+          <input id="identifier" name="identifier" type="text" required
+                 placeholder="NCT03876145, DOI, PMID or PMCID" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field">
+          <span class="field-label">Paper PDF <em>(optional)</em></span>
+          <input id="pdf" name="pdf" type="file" accept="application/pdf,.pdf">
+        </label>
+        <div class="form-actions">
+          <button id="audit-btn" class="btn btn-primary" type="submit">Audit</button>
+          <span id="form-status" class="form-status" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+
+      <div class="demo-row" aria-label="One-click demos">
+        <button class="btn btn-demo" id="demo-cached" type="button">Cached trial</button>
+        <button class="btn btn-demo" id="demo-live" type="button">Live open-access trial</button>
+        <a class="btn btn-demo" id="demo-pdf" href="https://europepmc.org/articles/PMC9656992?pdf=render"
+           target="_blank" rel="noopener">Sample PDF</a>
+        <span class="demo-hint">Download the sample PDF, then upload it with <code>NCT04336007</code>.</span>
+      </div>
+
+      <div id="error-box" class="error-box" role="alert" hidden></div>
+      <div id="progress" class="progress" role="status" hidden>
+        <span class="progress-dot" aria-hidden="true"></span>
+        Auditing — live runs take 10–60&nbsp;s. The LLM only extracts outcomes; every verdict is computed in Python.
+      </div>
+
+      <div id="results" hidden>
+        <section id="verdict" class="verdict" aria-live="polite"></section>
+        <section id="abstract-banner" hidden></section>
+        <section id="alignment" class="alignment">
+          <div class="section-head">
+            <h2>Outcome alignment</h2>
+            <p class="section-sub">Select a row for the verbatim quote and the full score trace.</p>
+          </div>
+          <div class="table-wrap">
+            <table id="decision-table">
+              <thead>
+                <tr>
+                  <th scope="col">Verdict</th>
+                  <th scope="col">Registered outcome</th>
+                  <th scope="col">Reported outcome</th>
+                  <th scope="col" class="num">Absorbed</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+        <section id="export" class="export">
+          <button class="btn" id="export-json" type="button">Download JSON</button>
+          <button class="btn" id="export-md" type="button">Download Markdown</button>
+        </section>
+      </div>
+    </section>
+
+    <section id="panel-benchmark" class="panel" role="tabpanel" hidden>
+      <div class="section-head">
+        <h2>Benchmark</h2>
+        <p class="section-sub">Outcome-level and trial-level metrics against hand-labelled gold. Results are written after feature freeze.</p>
+      </div>
+      <div id="benchmark-body"></div>
+    </section>
+  </main>
+
+  <footer class="colophon">
+    <p>TrialGuard · LLM extracts, Python decides · quotes verified verbatim against the paper text</p>
+  </footer>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
