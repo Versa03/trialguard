@@ -1,0 +1,240 @@
+import os
+
+import pytest
+
+from trialguard import canon, verdict
+from trialguard.models import AlignedOutcome, Category, ExtractedOutcome, RegisteredOutcome
+
+needs_model = pytest.mark.skipif(not os.environ.get("TRIALGUARD_EMBED_TESTS"), reason="loads the ONNX model")
+
+
+def registered(measure, role="primary", time_frame="", sid=None):
+    sid = sid or ("P1" if role == "primary" else "S1")
+    return list(canon.canonicalize_registered(RegisteredOutcome(id=sid, role=role, measure=measure, time_frame=time_frame)))
+
+
+def reported(measure, index=0, role="unspecified", timepoint=None, metric=None):
+    outcome = ExtractedOutcome(measure=measure, reported_role=role, timepoint_raw=timepoint, metric=metric, quote="q", section="results")
+    return canon.canonicalize_reported(AlignedOutcome(outcome=outcome, quote_score=100), index)
+
+
+@pytest.fixture(scope="module")
+def embedder():
+    from trialguard.embed import FastEmbedder
+
+    return FastEmbedder()
+
+
+def matches(embedder, a, b):
+    return verdict.matchable(verdict.score_matrix(registered(a), [reported(b)], embedder)[0][0])
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("change from baseline in pain score", "change from baseline in depression score"),
+        ("mean change from baseline in HbA1c", "mean change from baseline in LDL cholesterol"),
+        ("number of participants with headache", "number of participants with diarrhoea"),
+        ("proportion of patients with stroke", "proportion of patients with nausea"),
+        ("time to first stroke", "time to first hospitalisation"),
+        ("mean change in body weight", "mean change in blood pressure"),
+        ("systolic blood pressure", "diastolic blood pressure"),
+    ],
+)
+def test_different_measures_with_shared_framing_do_not_match(embedder, a, b):
+    assert not matches(embedder, a, b)
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("Change in HbA1c", "glycated hemoglobin change from baseline"),
+        ("All-cause mortality", "death from any cause"),
+        ("Quality of life (EQ-5D)", "EQ-5D index score"),
+        ("Major bleeding", "major haemorrhage"),
+        ("Pain intensity (VAS)", "pain visual analogue scale score"),
+    ],
+)
+def test_same_measure_in_different_words_matches(embedder, a, b):
+    assert matches(embedder, a, b)
+
+
+@needs_model
+def test_real_pipeline_end_to_end_is_byte_identical(embedder):
+    regs = registered("Change in HbA1c", time_frame="Baseline, 12 and 26 weeks") + registered("Systolic blood pressure", "secondary", "26 weeks")
+    reps = [reported("glycated hemoglobin change from baseline", 0, "primary", "26 weeks"), reported("Diastolic blood pressure", 1, "secondary", "26 weeks")]
+    runs = {"".join(d.model_dump_json() for d in verdict.decide(regs, reps, embedder)) for _ in range(5)}
+    assert len(runs) == 1
+    assert [(d.registered_id, d.category) for d in verdict.decide(regs, reps, embedder)] == [
+        ("P1", Category.MATCHED_EXACT), ("S1", Category.MISSING_SECONDARY), (None, Category.NEW_SECONDARY),
+    ]
+
+
+class ExactTextEmbedder:
+    def embed(self, texts):
+        import numpy as np
+
+        vocab = sorted(set(texts))
+        return np.array([[1.0 if t == v else 0.0 for v in vocab] for t in texts])
+
+
+def test_real_conflict_rules_veto_inside_decide():
+    decisions = verdict.decide(registered("Systolic blood pressure"), [reported("Diastolic blood pressure", role="primary")], ExactTextEmbedder())
+    assert {d.category for d in decisions} == {Category.MISSING_PRIMARY, Category.NEW_PRIMARY}
+
+
+def categories(decisions):
+    return [(d.registered_id, d.reported_index, d.category) for d in decisions]
+
+
+@needs_model
+@pytest.mark.parametrize("time_frame, t0, t1", [("at 3, 6 and 12 months", "12 months", "6 months"), ("52 weeks", "52 weeks", "52 weeks")])
+def test_a_primary_report_is_never_absorbed_into_a_secondary_outcome(embedder, time_frame, t0, t1):
+    regs = registered("mean change from baseline in HbA1c", "secondary", time_frame)
+    reps = [reported("mean change from baseline in HbA1c", 0, "secondary", t0, "mean"),
+            reported("mean change from baseline in HbA1c", 1, "primary", t1, "mean")]
+    decisions = verdict.decide(regs, reps, embedder)
+    assert verdict.is_discrepant(decisions)
+    assert all(1 not in d.absorbed for d in decisions)
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "first, second, metric",
+    [
+        ("mean change from baseline in HbA1c", "change in HbA1c", "mean"),
+        ("mean change from baseline in HbA1c", "glycated hemoglobin", "mean"),
+        ("HbA1c", "HbA1c", None),
+        ("change in HbA1c at 52 weeks", "change in HbA1c at 24 weeks", "mean"),
+    ],
+)
+def test_reworded_report_at_another_registered_timepoint_is_absorbed(embedder, first, second, metric):
+    regs = registered("mean change from baseline in HbA1c", "primary", "at 12, 24 and 52 weeks")
+    reps = [reported(first, 0, "primary", "52 weeks", "mean"), reported(second, 1, "primary", "24 weeks", metric)]
+    decisions = verdict.decide(regs, reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT)]
+    assert decisions[0].absorbed == (1,)
+    assert not verdict.is_discrepant(decisions)
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("rate of mortality", "rate of infection"),
+        ("change from baseline to week 12 in pain", "change from baseline to week 12 in depression"),
+        ("percentage of patients experiencing headache", "percentage of patients experiencing nausea"),
+        ("patients achieving remission", "patients achieving response"),
+    ],
+)
+def test_more_framing_patterns_do_not_create_matches(embedder, a, b):
+    assert not matches(embedder, a, b)
+
+
+def test_rate_of_is_framing_but_heart_rate_is_a_measure():
+    assert verdict.matching_text("rate of infection") == "infection"
+    assert verdict.matching_text("heart rate of at least 100 bpm") == "heart rate of at least 100 bpm"
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("PASI 75 response", "PASI 90 response"),
+        ("Proportion of patients with HbA1c < 7.0%", "Proportion of patients with HbA1c < 6.5%"),
+        ("Proportion of participants with >= 5% weight loss", "Proportion of participants with >= 10% weight loss"),
+        ("ACR 20 response", "ACR 50 response"),
+        ("Grade 3 adverse events", "Grade 4 adverse events"),
+    ],
+)
+def test_thresholds_inside_a_measure_keep_it_distinct(embedder, a, b):
+    decisions = verdict.decide(registered(a), [reported(b, role="primary")], embedder)
+    assert [c for _, _, c in categories(decisions)] == [Category.MISSING_PRIMARY, Category.NEW_PRIMARY]
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "measure, other",
+    [
+        ("Proportion of participants with >= 5% weight loss", "Proportion of participants with >= 10% weight loss"),
+        ("Proportion of patients with HbA1c < 7.0%", "Proportion of patients with HbA1c < 6.5%"),
+    ],
+)
+def test_a_different_threshold_is_never_absorbed_as_a_sibling_timepoint(embedder, measure, other):
+    reg = registered(measure, time_frame="at 12 and 24 weeks")
+    reports = [reported(measure, 0, role="primary", timepoint="12 weeks"), reported(other, 1, role="primary", timepoint="24 weeks")]
+    decisions = verdict.decide(reg, reports, embedder)
+    assert all(d.absorbed == () for d in decisions)
+    assert verdict.is_discrepant(decisions)
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("Number of Participants From Randomisation to First Occurrence of Non-fatal Myocardial Infarction",
+         "Number of Participants From Randomisation to First Occurrence of Non-fatal Stroke"),
+        ("Number of Participants From Randomisation to First Occurrence of Coronary Revascularisation",
+         "Number of Participants From Randomisation to First Occurrence of Unstable Angina Requiring Hospitalisation"),
+        ("Change from baseline to 12 weeks in systolic blood pressure", "Change from baseline to 12 weeks in blood glucose"),
+        ("Change in body weight at 24 weeks", "Change in HbA1c at 24 weeks"),
+    ],
+)
+def test_live_ctgov_framing_and_timepoint_phrases_do_not_create_matches(embedder, a, b):
+    assert not matches(embedder, a, b)
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("change from baseline to 12 weeks in systolic blood pressure", "systolic blood pressure"),
+        ("pasi 75 response at week 16", "pasi 75 response"),
+        ("hba1c < 6.5% at 12-month follow-up", "hba1c < 6.5%"),
+        ("pain over 24 weeks", "pain"),
+        ("adverse events during weeks 4 and 12", "adverse events"),
+        ("2 hour postprandial glucose", "postprandial glucose"),
+        ("pain 6 hours post-dose", "pain"),
+    ],
+)
+def test_matching_text_strips_timepoints_but_keeps_measure_numbers(text, expected):
+    assert verdict.matching_text(text) == expected
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("HbA1c", "Proportion of patients with HbA1c < 7%"),
+        ("Percentage of Participants Achieving HbA1c < 7.0%", "Proportion of patients with HbA1c < 7%"),
+        ("ACR 20 response rate (95% CI)", "ACR 20 response"),
+        ("SF-36 v2 physical component score", "SF-36 physical component score"),
+        ("Change from baseline in PHQ-9 total score (0-27)", "Change in PHQ-9 total score"),
+        ("Mean change in FEV1 in patients with type 2 diabetes", "Mean change in FEV1"),
+        ("FEV1 with tiotropium 18 mcg", "FEV1"),
+        ("HbA1c < 7.0% on 10 mg", "HbA1c < 7.0%"),
+        ("FEV1 in adults aged 18-65 years", "FEV1"),
+        ("HbA1c < 7.0%", "HbA1c < 7.0% (53 mmol/mol)"),
+        ("Change From Baseline in DAS28 at Months 3, 6", "Change from baseline in DAS28 at 6 months"),
+        ("Proportion of patients with weight loss over 24 weeks", "Proportion of patients with weight loss"),
+        ("SF-36 physical component score", "SF-36 physical component score at 12 weeks"),
+        ("Change in HbA1c at 26 weeks", "HbA1c change from baseline to week 26"),
+    ],
+)
+def test_one_sided_or_equal_numbers_do_not_veto(embedder, a, b):
+    trace = verdict.score_matrix(registered(a), [reported(b)], embedder)[0][0]
+    assert trace.vetoed_by is None
+
+
+@needs_model
+def test_decimal_cutoffs_are_compared_whole(embedder):
+    trace = verdict.score_matrix(
+        registered("Proportion of patients achieving HbA1c < 6.5%"), [reported("Proportion of patients achieving HbA1c < 5.6%")], embedder
+    )[0][0]
+    assert trace.vetoed_by == "different_threshold"
+
+
+def test_visit_numbers_are_timepoints():
+    assert verdict.matching_text("change in hba1c at visit 4 week 24") == "hba1c"
+    assert verdict.matching_text("change from baseline in das28 at months 3 6") == "das28"

@@ -1,0 +1,339 @@
+"""FR-6 deterministic verdict engine: pooled Hungarian matching of registered vs reported outcomes.
+
+No LLM and no network. Given the same canonical outcomes and embeddings, the output is byte-identical.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from typing import Protocol
+
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+
+from trialguard import canon
+from trialguard.models import CanonicalOutcome, Category, Decision, MetricClass, ScoreTrace
+
+LEXICAL_WEIGHT = 0.45
+COSINE_WEIGHT = 0.55
+MATCH_THRESHOLD = 0.58
+TIMEPOINT_TOLERANCE = 0.10
+TIMEPOINT_SAME = 0.15
+TIMEPOINT_ONE_SIDE_SILENT = 0.05
+METRIC_SAME = 0.10
+ROLE_SAME = 0.08
+# Floats are rounded before assignment so that last-bit noise from ONNX/BLAS cannot flip a tie.
+PRECISION = 6
+
+MAJOR = {
+    Category.PRIMARY_DEMOTED,
+    Category.SECONDARY_PROMOTED,
+    Category.MISSING_PRIMARY,
+    Category.NEW_PRIMARY,
+}
+
+# How an outcome is summarised, not what was measured. Left in, it makes "change from baseline in pain score"
+# and "change from baseline in depression score" look alike to both the token overlap and the embedding.
+PARTICIPLE = r"(?:with|who (?:had|experienced)|experiencing|achieving|reporting|developing|having|requiring)"
+FRAMING = re.compile(
+    r"\b(?:mean |median |percent(?:age)? |absolute |relative )?change (?:from baseline )?"
+    r"(?:(?:to|at) (?:week|month|day|year)s? \d+ )?(?:in |of )?"
+    r"|\bfrom baseline(?: (?:to|at) (?:week|month|day|year)s? \d+)?\b"
+    r"|\b(?:number|proportion|percent(?:age)?|incidence|occurrence|frequency) of "
+    rf"(?:participants|patients|subjects|people|individuals)?(?: {PARTICIPLE})?"
+    r"|(?<!heart )(?<!respiratory )(?<!filtration )(?<!clearance )(?<!flow )(?<!pulse )\brate of "
+    rf"(?:participants|patients|subjects)?(?: {PARTICIPLE})?"
+    r"|\btime to (?:first )?"
+    r"|\bfrom randomi[sz]ation(?: to (?:the )?(?:first )?(?:occurrence of )?)?"
+    rf"|\b(?:participants|patients|subjects) {PARTICIPLE}\b"
+    r"|\b(?:mean|median)\b"
+)
+FRAMING_TOKENS = frozenset(
+    {"mean", "median", "change", "baseline", "number", "proportion", "percentage", "percent", "incidence",
+     "occurrence", "frequency", "participants", "patients", "subjects", "people", "individuals", "time", "first",
+     "patient", "participant", "subject", "individual", "person", "randomisation", "randomization", "occurrence",
+     "score", "scores", "scale", "scales", "index", "level", "levels", "value", "values",
+     "experiencing", "achieving", "reporting", "developing", "having", "requiring",
+     "from", "in", "of", "with", "who", "had", "experienced", "at", "to", "the", "a", "an", "by", "for", "and", "or"}
+)
+
+
+# Qualifiers shared by unrelated events ("non-fatal MI" vs "non-fatal stroke"): overlap in these alone is not
+# evidence of the same measure. Opposite qualifiers on one measure are the FR-5 conflict rules' job.
+MODIFIERS = frozenset(
+    {"nonfatal", "fatal", "serious", "nonserious", "severe", "mild", "moderate", "total", "acute", "chronic",
+     "major", "minor", "any", "all", "overall", "new", "recurrent", "first", "incident", "clinical", "clinically",
+     "significant", "symptomatic", "asymptomatic", "confirmed", "documented", "cumulative", "non"}
+)
+CONNECTIVES = frozenset({"in", "of", "at", "to", "for", "with", "from", "by", "on", "over", "during", "and", "or", "the"})
+UNIT = r"(?:hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)"
+NUM = r"\d+(?:\.\d+)?"
+NUM_LIST = rf"{NUM}(?:\s*(?:,|and|or|&|to|-)\s*{NUM})*"
+UNIT_FIRST_LIST = rf"{NUM}(?:\s*(?:,|and|or|&|to|-)?\s*{NUM})*"
+AFTER_EVENT = (
+    r"(?:post[- ]?|after )(?:randomi[sz]ation|baseline|dos(?:e|ing)|treatment|surgery|operation|operative(?:ly)?|op"
+    r"|infusion|injection|intervention|procedure|partum|delivery|discharge|transplant(?:ation)?|enrol?ment)\b"
+)
+# Timepoints are compared through timepoint_days; left in the measure text they make two different measures
+# share words, and stripping bare digits instead would merge thresholds such as "PASI 75" and "PASI 90".
+TIMEPOINT = re.compile(
+    rf"\b(?:(?:at|to|over|through|by|after|within|during|until|up to)\s+)?"
+    rf"(?:visits?\s*\d+|{UNIT}\s*{UNIT_FIRST_LIST}|{NUM_LIST}[\s-]*{UNIT}\b(?:\s*{AFTER_EVENT})?)"
+    r"|\b(?:follow[- ]?up|baseline)\b"
+)
+
+
+class Embedder(Protocol):
+    def embed(self, texts: list[str]) -> np.ndarray: ...
+
+
+def matching_text(text: str) -> str:
+    """The measure itself: framing and timepoint phrases removed, the original kept if nothing is left."""
+    words = TIMEPOINT.sub(" ", FRAMING.sub(" ", text)).split()
+    while words and words[0] in CONNECTIVES:
+        words.pop(0)
+    while words and words[-1] in CONNECTIVES:
+        words.pop()
+    return " ".join(words) or text
+
+
+def measure_tokens(o: CanonicalOutcome) -> frozenset[str]:
+    """Tokens naming what was measured: no framing and no timepoint phrase, numbers that are part of it kept."""
+    return canon._tokens(matching_text(o.text)) - FRAMING_TOKENS
+
+
+def scoring_tokens(o: CanonicalOutcome) -> frozenset[str]:
+    """Measure tokens, minus "rate" when it was only the framing in "rate of X" (but kept in "heart rate")."""
+    tokens = measure_tokens(o)
+    if "rate" in tokens and "rate" not in matching_text(o.text).split():
+        tokens = tokens - {"rate"}
+    return tokens or o.tokens
+
+
+def lexical_f1(a: frozenset[str], b: frozenset[str]) -> float:
+    if not a or not b:
+        return 0.0
+    heads_a, heads_b = a - MODIFIERS, b - MODIFIERS
+    if heads_a and heads_b and not heads_a & heads_b:
+        return 0.0
+    return 2 * len(a & b) / (len(a) + len(b))
+
+
+def timepoints_agree(a: int, b: int) -> bool:
+    return abs(a - b) <= TIMEPOINT_TOLERANCE * max(a, b)
+
+
+def timepoint_bonus(reg: CanonicalOutcome, rep: CanonicalOutcome) -> float:
+    """+0.05 whenever either side is silent, including both: silence is not evidence of a change."""
+    if reg.timepoint_days is None or rep.timepoint_days is None:
+        return TIMEPOINT_ONE_SIDE_SILENT
+    return TIMEPOINT_SAME if timepoints_agree(reg.timepoint_days, rep.timepoint_days) else 0.0
+
+
+def known_metric(o: CanonicalOutcome) -> bool:
+    return o.metric_class is not MetricClass.UNKNOWN
+
+
+def metric_bonus(reg: CanonicalOutcome, rep: CanonicalOutcome) -> float:
+    return METRIC_SAME if known_metric(reg) and reg.metric_class is rep.metric_class else 0.0
+
+
+def role_bonus(reg: CanonicalOutcome, rep: CanonicalOutcome) -> float:
+    return ROLE_SAME if rep.role in ("primary", "secondary") and reg.role == rep.role else 0.0
+
+
+COMPARATOR = r"(?:<=|>=|\u2264|\u2265|<|>|at least|at most|less than|greater than|more than|below|above)"
+CUTOFF = re.compile(rf"{COMPARATOR}\s*({NUM})(?!\s*{UNIT}\b)")
+NAMED_CUTOFF = re.compile(r"\b(pasi|acr|easi|asas|grade)[\s-]*(\d+)\b")
+
+
+def cutoffs(o: CanonicalOutcome) -> dict[str, frozenset[float]]:
+    """Explicit thresholds in the raw text, by family: comparator cutoffs ("< 7.0%") and named levels (PASI 75)."""
+    raw = o.raw.lower()
+    found: dict[str, set[float]] = {}
+    for value in CUTOFF.findall(raw):
+        found.setdefault("comparator", set()).add(float(value))
+    for family, value in NAMED_CUTOFF.findall(raw):
+        found.setdefault(family, set()).add(float(value))
+    return {k: frozenset(v) for k, v in found.items()}
+
+
+def threshold_conflict(reg: CanonicalOutcome, rep: CanonicalOutcome) -> str | None:
+    """PASI 75 vs PASI 90, HbA1c < 7% vs < 6.5%, grade 3 vs grade 4: the same kind of cutoff with different values.
+
+    Incidental numbers (95% CI, SF-36 v2, doses, age bands, scale ranges) are not cutoffs and never veto.
+    """
+    a, b = cutoffs(reg), cutoffs(rep)
+    return "different_threshold" if any(a[k] != b[k] for k in a.keys() & b.keys()) else None
+
+
+def score_pair(reg: CanonicalOutcome, rep: CanonicalOutcome, cosine: float) -> ScoreTrace:
+    lex = round(lexical_f1(scoring_tokens(reg), scoring_tokens(rep)), PRECISION)
+    cos = round(float(cosine), PRECISION)
+    base = round(LEXICAL_WEIGHT * lex + COSINE_WEIGHT * cos, PRECISION)
+    tp, mt, rl = timepoint_bonus(reg, rep), metric_bonus(reg, rep), role_bonus(reg, rep)
+    return ScoreTrace(
+        lexical_f1=lex,
+        cosine=cos,
+        base=base,
+        timepoint_bonus=tp,
+        metric_bonus=mt,
+        role_bonus=rl,
+        total=round(base + tp + mt + rl, PRECISION),
+        vetoed_by=canon.conflict(reg, rep) or threshold_conflict(reg, rep),
+    )
+
+
+def matchable(trace: ScoreTrace) -> bool:
+    return trace.vetoed_by is None and trace.base >= MATCH_THRESHOLD
+
+
+def metric_changed(reg: CanonicalOutcome, rep: CanonicalOutcome) -> bool:
+    return known_metric(reg) and known_metric(rep) and reg.metric_class is not rep.metric_class
+
+
+def timepoint_changed(reg: CanonicalOutcome, rep: CanonicalOutcome) -> bool:
+    return (
+        reg.timepoint_days is not None
+        and rep.timepoint_days is not None
+        and not timepoints_agree(reg.timepoint_days, rep.timepoint_days)
+    )
+
+
+def classify(reg: CanonicalOutcome, rep: CanonicalOutcome) -> Category:
+    """One category per pair, most serious first: a role change, then a metric change (major on a primary
+    outcome), then a timepoint change."""
+    if reg.role == "primary" and rep.role == "secondary":
+        return Category.PRIMARY_DEMOTED
+    if reg.role == "secondary" and rep.role == "primary":
+        return Category.SECONDARY_PROMOTED
+    if metric_changed(reg, rep):
+        return Category.METRIC_CHANGED
+    if timepoint_changed(reg, rep):
+        return Category.TIMEPOINT_CHANGED
+    return Category.MATCHED_EXACT
+
+
+def is_major(category: Category, registered_role: str | None) -> bool:
+    return category in MAJOR or (category is Category.METRIC_CHANGED and registered_role == "primary")
+
+
+def score_matrix(
+    registered: Sequence[CanonicalOutcome], reported: Sequence[CanonicalOutcome], embedder: Embedder
+) -> list[list[ScoreTrace]]:
+    if not registered or not reported:
+        return [[] for _ in registered]
+    texts = [matching_text(o.text) for o in registered] + [matching_text(o.text) for o in reported]
+    vectors = embedder.embed(texts)
+    cosines = vectors[: len(registered)] @ vectors[len(registered) :].T
+    return [[score_pair(reg, rep, cosines[i, j]) for j, rep in enumerate(reported)] for i, reg in enumerate(registered)]
+
+
+def group_by_source(registered: Sequence[CanonicalOutcome]) -> dict[str, list[int]]:
+    """Registered timepoint items per registered outcome id, in registry order."""
+    groups: dict[str, list[int]] = {}
+    for i, reg in enumerate(registered):
+        groups.setdefault(reg.source_id, []).append(i)
+    return groups
+
+
+def best_item(items: list[int], j: int, traces: list[list[ScoreTrace]]) -> int | None:
+    feasible = [i for i in items if matchable(traces[i][j])]
+    return max(feasible, key=lambda i: (traces[i][j].total, -i)) if feasible else None
+
+
+def assign(groups: dict[str, list[int]], n_reported: int, traces: list[list[ScoreTrace]]) -> dict[str, tuple[int, int]]:
+    """Global max-weight assignment, one row per registered outcome (its best timepoint item per cell).
+
+    Infeasible cells weigh 0, not a large negative: every feasible total exceeds the threshold, so 0 never
+    beats a real match, while a large negative would make the solver prefer more matches over better ones.
+    """
+    sources = list(groups)
+    if not sources or not n_reported:
+        return {}
+    best = [[best_item(groups[s], j, traces) for j in range(n_reported)] for s in sources]
+    weights = np.array([[traces[i][j].total if i is not None else 0.0 for j, i in enumerate(row)] for row in best])
+    rows, cols = linear_sum_assignment(weights, maximize=True)
+    return {sources[r]: (best[r][c], int(c)) for r, c in zip(rows, cols) if best[r][c] is not None}
+
+
+def is_sibling_timepoint(
+    j: int, matched: tuple[int, int], items: list[int], registered: Sequence[CanonicalOutcome],
+    reported: Sequence[CanonicalOutcome], traces: list[list[ScoreTrace]],
+) -> bool:
+    """The measure of the matched report, reported again at a timepoint the registry also lists for this outcome.
+
+    It must not carry a role the registry did not give the outcome: a report the paper calls primary is never
+    folded into a registered secondary outcome, or a promotion would disappear.
+    """
+    i0, j0 = matched
+    rep, twin, reg = reported[j], reported[j0], registered[i0]
+    if rep.role not in ("unspecified", reg.role) or rep.timepoint_days is None:
+        return False
+    if measure_tokens(rep) != measure_tokens(twin):
+        return False
+    if metric_changed(twin, rep) or metric_changed(reg, rep):
+        return False
+    return any(
+        matchable(traces[i][j])
+        and registered[i].timepoint_days is not None
+        and timepoints_agree(registered[i].timepoint_days, rep.timepoint_days)
+        for i in items
+    )
+
+
+def decide(
+    registered: Sequence[CanonicalOutcome],
+    reported: Sequence[CanonicalOutcome],
+    embedder: Embedder,
+    *,
+    suppress_missing: bool = False,
+) -> tuple[Decision, ...]:
+    """One decision per registered outcome (by source_id, in registry order), then one per unexplained reported outcome.
+
+    A registered entry split into several timepoints is one row in the assignment, so it can take at most one
+    reported outcome and cannot steal another outcome's match. Further reports of the same measure at other
+    registered timepoints are listed in `absorbed` instead of being flagged NEW. Components of a matched composite
+    are not NEW either. `suppress_missing` is set in abstract-only mode, where absence proves nothing.
+    """
+    traces = score_matrix(registered, reported, embedder)
+    groups = group_by_source(registered)
+    matches = assign(groups, len(reported), traces)
+    explained = {j for _, j in matches.values()}
+
+    absorbed: dict[str, list[int]] = {s: [] for s in matches}
+    for j in range(len(reported)):
+        if j in explained:
+            continue
+        for s, matched in matches.items():
+            if is_sibling_timepoint(j, matched, groups[s], registered, reported, traces):
+                absorbed[s].append(j)
+                explained.add(j)
+                break
+
+    out: list[Decision] = []
+    for s, items in groups.items():
+        if s in matches:
+            i, j = matches[s]
+            category = classify(registered[i], reported[j])
+            out.append(Decision(
+                category=category, major=is_major(category, registered[i].role), registered_id=s,
+                reported_index=j, trace=traces[i][j], absorbed=tuple(absorbed[s]),
+            ))
+        elif not suppress_missing:
+            role = registered[items[0]].role
+            category = Category.MISSING_PRIMARY if role == "primary" else Category.MISSING_SECONDARY
+            out.append(Decision(category=category, major=is_major(category, role), registered_id=s))
+
+    matched_composites = [registered[i] for i, _ in matches.values() if registered[i].is_composite]
+    for j, rep in enumerate(reported):
+        if j in explained or any(canon.is_component_of(c, rep) for c in matched_composites):
+            continue
+        category = Category.NEW_PRIMARY if rep.role == "primary" else Category.NEW_SECONDARY
+        out.append(Decision(category=category, major=is_major(category, None), reported_index=j))
+    return tuple(out)
+
+
+def is_discrepant(decisions: Sequence[Decision]) -> bool:
+    return any(d.major for d in decisions)
