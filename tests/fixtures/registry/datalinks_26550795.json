@@ -1,0 +1,51 @@
+{
+ "dataLinkList": {
+  "Category": [
+   {
+    "Name": "Clinical Trials",
+    "Section": [
+     {
+      "Linklist": {
+       "Link": [
+        {
+         "PublicationDate": "20-07-2026",
+         "RelationshipType": {
+          "Name": "References"
+         },
+         "ObtainedBy": "tm_accession",
+         "Source": {
+          "Identifier": {
+           "ID": "26550795",
+           "IDScheme": "MED"
+          },
+          "Type": {
+           "Name": "literature"
+          }
+         },
+         "Target": {
+          "Identifier": {
+           "ID": "NCT01372748",
+           "IDScheme": "ClinicalTrials.gov",
+           "IDURL": "http://identifiers.org/clinicaltrials:NCT01372748"
+          },
+          "Type": {
+           "Name": "dataset"
+          },
+          "Title": "NCT01372748",
+          "Publisher": {
+           "Name": "Europe PMC"
+          }
+         },
+         "LinkProvider": {
+          "Name": "Europe PMC"
+         },
+         "Frequency": 1
+        }
+       ]
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

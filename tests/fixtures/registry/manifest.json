@@ -15,10 +15,13 @@
   "EXT_ID:36520251 AND SRC:MED": "epmc_36520251.json",
   "PMCID:PMC9908689": "epmc_36520251.json",
   "DOI:\"10.1007/s00737-022-01283-z\"": "epmc_36520251.json",
-  "EXT_ID:42694505 AND SRC:MED": "epmc_42694505.json"
+  "EXT_ID:42694505 AND SRC:MED": "epmc_42694505.json",
+  "EXT_ID:26550795 AND SRC:MED": "epmc_26550795.json",
+  "DOI:\"10.1056/nejmoa1509139\"": "epmc_doi_10.1056_nejmoa1509139.json"
  },
  "datalinks": {
-  "42694505": "datalinks_42694505.json"
+  "42694505": "datalinks_42694505.json",
+  "26550795": "datalinks_26550795.json"
  },
  "studies": {
   "NCT03876145": "ctgov_NCT03876145.json",
@@ -33,6 +36,7 @@
   "AREA[ReferencePMID]36536333": "ctgov_search_36536333.json",
   "AREA[ReferencePMID]34983600": "ctgov_search_34983600.json",
   "AREA[ReferencePMID]36520251": "ctgov_search_36520251.json",
-  "AREA[ReferencePMID]42694505": "ctgov_search_42694505.json"
+  "AREA[ReferencePMID]42694505": "ctgov_search_42694505.json",
+  "AREA[ReferencePMID]26550795": "ctgov_search_26550795.json"
  }
 }

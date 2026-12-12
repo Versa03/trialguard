@@ -104,6 +104,26 @@ def ref_study(nct_id: str, pmid: str, ref_type: str, citation: str = "") -> dict
     }
 
 
+def dated_ref_study(
+    nct_id: str,
+    pmid: str,
+    ref_type: str,
+    *,
+    first_posted: str | None = None,
+    start: str | None = None,
+) -> dict:
+    """A registry study whose citation of `pmid` carries registration dates."""
+    study = ref_study(nct_id, pmid, ref_type)
+    status: dict[str, dict[str, str]] = {}
+    if first_posted is not None:
+        status["studyFirstPostDateStruct"] = {"date": first_posted}
+    if start is not None:
+        status["startDateStruct"] = {"date": start}
+    if status:
+        study["protocolSection"]["statusModule"] = status
+    return study
+
+
 def epmc_hit(pmid: str, abstract: str = "", **extra: Any) -> dict:
     result: dict[str, Any] = {"pmid": pmid, "title": "t", "abstractText": abstract}
     result.update(extra)
@@ -352,6 +372,80 @@ def test_pmid_to_nct_ranks_result_over_derived_over_background() -> None:
     )
     result = resolve_pmid_with_overrides(pmid, {"pmid": pmid, "title": "t"}, search)
     assert result.nct_id == "NCT00000003"
+
+
+def test_paper_resolves_to_the_trial_registered_before_it_was_published() -> None:
+    """The 2015 NEJM CPR paper reports NCT01372748; a 2025 trial now cites it as RESULT."""
+    with fixture_client() as client:
+        by_pmid = resolve("26550795", client)
+        by_doi = resolve("10.1056/nejmoa1509139", client)
+    assert by_pmid.nct_id == "NCT01372748"
+    assert by_doi.nct_id == "NCT01372748"
+
+
+def test_registration_date_beats_a_later_trials_result_citation() -> None:
+    """With no abstract cue, the CT.gov AREA[ReferencePMID] search alone must not pick
+    a trial that was registered years after the paper was published."""
+    key = "EXT_ID:26550795 AND SRC:MED"
+    payload = load(MANIFEST["epmc"][key])
+    for hit in payload["resultList"]["result"]:
+        hit.pop("abstractText", None)
+    overrides = {key: payload, "26550795": empty_datalinks()}
+    with fixture_client(overrides) as client:
+        resolved = resolve("26550795", client)
+    assert resolved.nct_id == "NCT01372748"
+
+
+def test_trial_registered_after_the_paper_is_not_a_candidate() -> None:
+    pmid = "99999980"
+    search = search_payload(
+        dated_ref_study("NCT00000002", pmid, "DERIVED", first_posted="2011-06-14"),
+        dated_ref_study("NCT00000003", pmid, "RESULT", first_posted="2025-12-02"),
+    )
+    result = resolve_pmid_with_overrides(
+        pmid,
+        {"pmid": pmid, "title": "t", "electronicPublicationDate": "2015-11-09"},
+        search,
+    )
+    assert result.nct_id == "NCT00000002"
+
+
+def test_start_date_is_used_when_the_posting_date_is_missing() -> None:
+    pmid = "99999979"
+    search = search_payload(
+        dated_ref_study("NCT00000002", pmid, "DERIVED", start="2011-06"),
+        dated_ref_study("NCT00000003", pmid, "RESULT", start="2026-02-01"),
+    )
+    result = resolve_pmid_with_overrides(
+        pmid,
+        {"pmid": pmid, "title": "t", "electronicPublicationDate": "2015-11-09"},
+        search,
+    )
+    assert result.nct_id == "NCT00000002"
+
+
+def test_trial_without_registration_dates_is_never_excluded() -> None:
+    pmid = "99999978"
+    search = search_payload(
+        dated_ref_study("NCT00000001", pmid, "RESULT"),
+        dated_ref_study("NCT00000002", pmid, "DERIVED", first_posted="2011-06-14"),
+    )
+    result = resolve_pmid_with_overrides(
+        pmid,
+        {"pmid": pmid, "title": "t", "electronicPublicationDate": "2015-11-09"},
+        search,
+    )
+    assert result.nct_id == "NCT00000001"
+
+
+def test_year_only_publication_keeps_trials_registered_in_the_same_year() -> None:
+    pmid = "99999977"
+    search = search_payload(
+        dated_ref_study("NCT00000002", pmid, "DERIVED", first_posted="2015-03-01"),
+        dated_ref_study("NCT00000003", pmid, "RESULT", first_posted="2016-01-01"),
+    )
+    result = resolve_pmid_with_overrides(pmid, {"pmid": pmid, "title": "t", "pubYear": "2015"}, search)
+    assert result.nct_id == "NCT00000002"
 
 
 def test_pmid_to_nct_background_only_falls_through_to_datalinks() -> None:
