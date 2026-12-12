@@ -283,8 +283,13 @@ ARMS = ("experimental group", "placebo group", "sham group")
 
 
 def arm_registry(measure="time trials", arms=ARMS, role="primary", days=None, time_frame="", prefix="P"):
-    return [reg(f"{prefix}{n}", f"{measure} {arm}", role=role, days=days, time_frame=time_frame)
+    return [armed(reg(f"{prefix}{n}", f"{measure} {arm}", role=role, days=days, time_frame=time_frame), measure, arm)
             for n, arm in enumerate(arms, 1)]
+
+
+def armed(outcome, measure, arm):
+    """The registry writes the arm as a parenthetical qualifier: "Time trials (Sham Group)"."""
+    return outcome.model_copy(update={"raw": f"{measure} ({arm})"})
 
 
 def categories(decisions):
@@ -305,7 +310,7 @@ def test_an_unmatched_arm_of_a_matched_measure_is_reported_for_all_arms():
 
 
 def test_the_excused_arm_points_at_the_best_matched_sibling():
-    registered = arm_registry(arms=ARMS[:2]) + [reg("P3", "time trials sham group")]
+    registered = arm_registry(arms=ARMS[:2]) + [armed(reg("P3", "time trials sham group"), "time trials", "sham group")]
     reported = [rep(0, "time trials 50 m"), rep(1, "time trials")]
     decisions = run(registered, reported)
     (excused,) = [d for d in decisions if d.category is Category.REPORTED_FOR_ALL_ARMS]
@@ -384,3 +389,28 @@ def test_a_matched_outcome_without_an_arm_label_does_not_excuse_a_labelled_one()
 def test_abstract_only_still_emits_nothing_for_an_unmatched_arm():
     decisions = run(arm_registry(), [rep(0, "time trials 50 m")], suppress_missing=True)
     assert len(decisions) == 1
+
+
+@pytest.mark.parametrize(
+    "reported_text",
+    ["pain score in the placebo group", "all cause mortality in the control arm"],
+)
+def test_a_report_naming_one_arm_does_not_excuse_the_other_arms(reported_text):
+    measure = reported_text.split(" in the ")[0]
+    registered = arm_registry(measure=measure, arms=("experimental group", "placebo group", "control arm"))
+    decisions = run(registered, [rep(0, reported_text)])
+    assert Category.REPORTED_FOR_ALL_ARMS not in set(categories(decisions).values())
+    assert verdict.is_discrepant(decisions)
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [("Active arm elevation", "Control arm elevation"), ("Pain control group", "Pain intervention group")],
+)
+def test_an_arm_word_inside_the_measure_name_is_not_an_arm_label(first, second):
+    registered = [
+        reg("P1", first.lower(), time_frame="").model_copy(update={"raw": first}),
+        reg("P2", second.lower(), time_frame="").model_copy(update={"raw": second}),
+    ]
+    decisions = run(registered, [rep(0, first.lower())])
+    assert Category.REPORTED_FOR_ALL_ARMS not in set(categories(decisions).values())

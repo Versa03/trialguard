@@ -90,6 +90,13 @@ TIMEPOINT = re.compile(
 ARM_LABEL = re.compile(
     r"\b(?:experimental|placebo|sham|control|treatment|intervention|active|comparator)\s+(?:group|arm|cohort)s?\b"
 )
+# On the registry's raw text an arm label is a qualifier set apart from the measure ("Pain (Placebo Group)",
+# "Pain - placebo arm", "Pain in the placebo group"), never a leading noun phrase ("Active arm elevation").
+ARM_QUALIFIER = re.compile(
+    r"(?:[(\[]\s*|[-\u2013\u2014:,;]\s*|\b(?:in|for)\s+(?:the\s+)?)"
+    r"(?:experimental|placebo|sham|control|treatment|intervention|active|comparator)\s+(?:group|arm|cohort)s?\b",
+    re.IGNORECASE,
+)
 
 
 # A time trial is a timed effort over a set distance, which a paper words as "time to complete 50 m swimming test".
@@ -391,7 +398,7 @@ def sibling_key(items: Sequence[CanonicalOutcome]) -> tuple | None:
     arm label stripped, each timepoint, the time frame text (timepoints are not always parseable) and any cutoffs.
     """
     first = items[0]
-    if not all(ARM_LABEL.search(o.text) for o in items):
+    if not all(ARM_QUALIFIER.search(o.raw) for o in items):
         return None
     return (
         first.role, first.metric_class, first.is_composite, first.components,
@@ -402,8 +409,8 @@ def sibling_key(items: Sequence[CanonicalOutcome]) -> tuple | None:
 
 
 def arm_siblings(
-    registered: Sequence[CanonicalOutcome], groups: dict[str, list[int]], matches: dict[str, tuple[int, int]],
-    traces: list[list[ScoreTrace]],
+    registered: Sequence[CanonicalOutcome], reported: Sequence[CanonicalOutcome], groups: dict[str, list[int]],
+    matches: dict[str, tuple[int, int]], traces: list[list[ScoreTrace]],
 ) -> dict[str, str]:
     """Unmatched registered outcomes mapped to the matched sibling arm whose report stands for them.
 
@@ -418,7 +425,8 @@ def arm_siblings(
     for s, key in keys.items():
         if s in matches or key is None:
             continue
-        twins = [t for t in matches if keys[t] == key]
+        # A report that names an arm ("pain in the placebo group") covers that arm only.
+        twins = [t for t in matches if keys[t] == key and not ARM_LABEL.search(reported[matches[t][1]].text)]
         if twins:
             found[s] = max(twins, key=lambda t: (traces[matches[t][0]][matches[t][1]].total, -order[t]))
     return found
@@ -464,7 +472,7 @@ def decide(
         absorbed[s].extend(js)
         explained.update(js)
 
-    siblings = arm_siblings(registered, groups, matches, traces)
+    siblings = arm_siblings(registered, reported, groups, matches, traces)
     out: list[Decision] = []
     for s, items in groups.items():
         if s in matches:
