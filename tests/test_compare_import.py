@@ -679,7 +679,8 @@ def test_fetch_compare_strips_contact_fields_from_master_json(tmp_path: Path) ->
         '"entry": [{"gsx$studyid": {"$t": "1"}, '
         '"content": {"$t": "https://docs.google.com/open?authuser=someone%40example.com&id=x"}, '
         '"gsx$linktoassessment": '
-        '{"$t": "https://docs.google.com/spreadsheets/d/private/edit#gid=0"}}]}})'
+        '{"$t": "https://docs.google.com/spreadsheets/d/private/edit'
+        '?authuser=someone%40example.com#gid=42"}}]}})'
     )
     client = httpx.Client(
         transport=httpx.MockTransport(
@@ -694,6 +695,11 @@ def test_fetch_compare_strips_contact_fields_from_master_json(tmp_path: Path) ->
     assert "email" not in json.dumps(saved)
     assert "someone@example.com" not in json.dumps(saved)
     assert "someone%40example.com" not in json.dumps(saved)
+    unavailable = (tmp_path / fc.UNAVAILABLE_NAME).read_text(encoding="utf-8")
+    assert "authuser" not in unavailable
+    assert "someone" not in unavailable
+    link = saved["feed"]["entry"][0]["gsx$linktoassessment"]["$t"]
+    assert fc.sheet_target(link) == ("private", "42")
 
 
 # --- committed-data hygiene ----------------------------------------------

@@ -174,12 +174,9 @@ def fetch_compare(
     report = FetchReport()
 
     if refresh or not master_path.exists():
-        text = fetch_master_fn(client)
-        entries = parse_master(text)
-        _write_atomic(
-            master_path,
-            json.dumps(_scrub_contact_fields(json.loads(_wrap(text))), indent=1) + "\n",
-        )
+        payload = _scrub_contact_fields(json.loads(_wrap(fetch_master_fn(client))))
+        entries = parse_master(payload)
+        _write_atomic(master_path, json.dumps(payload, indent=1) + "\n")
     else:
         entries = parse_master(json.loads(master_path.read_text(encoding="utf-8")))
 
@@ -240,7 +237,7 @@ def _wrap(raw: str) -> str:
 
 
 _CONTACT_KEYS = frozenset({"author", "email"})
-_AUTHUSER_PARAM = re.compile(r"authuser=[^&\s\"]*&?")
+_AUTHUSER_PARAM = re.compile(r"authuser=[^&#,\s\"]*&?")
 
 
 def _scrub_contact_fields(node: Any) -> Any:
