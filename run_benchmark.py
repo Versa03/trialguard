@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import subprocess
@@ -23,8 +24,11 @@ PAPERS_DIR = ROOT / "data" / "papers"
 DRIFT_AFTER_PUBLICATION = "REGISTRY_UPDATED_AFTER_PUBLICATION"
 NEW_CATEGORIES = ("NEW_PRIMARY", "NEW_SECONDARY")
 HOLDOUT_LOCK_NAME = "HOLDOUT_LOCK"
+LOCK_SLOTS = ("trialguard", "baseline")
 MIN_HOLDOUT_N = 12
 MIN_CI_N = 30
+PRIMARY_ONLY_CATEGORIES = frozenset({"PRIMARY_DEMOTED", "MISSING_PRIMARY"})
+SECONDARY_ONLY_CATEGORIES = frozenset({"SECONDARY_PROMOTED", "MISSING_SECONDARY"})
 
 TRIALS_COLUMNS = {
     "nct_id",
@@ -119,33 +123,84 @@ def _legacy_holdout_results(results_dir: Path) -> list[Path]:
     return sorted(results_dir.glob("holdout*.json")) if results_dir.exists() else []
 
 
+def _legacy_for_mode(paths: list[Path], mode: str) -> list[Path]:
+    if mode == "baseline":
+        return [path for path in paths if "baseline" in path.name]
+    return [path for path in paths if "baseline" not in path.name]
+
+
 def _includes_holdout(selected: list[dict[str, str]]) -> bool:
     return any(trial.get("split") == "holdout" for trial in selected)
 
 
+def _lock_mode(config: Config) -> str:
+    return "baseline" if config.baseline else "trialguard"
+
+
+def gold_content_hash(bench_dir: Path) -> str:
+    """SHA-256 over both gold CSVs so a label edit after freezing is detectable."""
+    digest = hashlib.sha256()
+    for name in ("gold_trials.csv", "gold_outcomes.csv"):
+        path = bench_dir / name
+        text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        digest.update(name.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(text.encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def _read_lock(path: Path) -> dict[str, list[dict[str, Any]]]:
+    """Read the per-mode, append-only ledger; tolerate the previous single-object format."""
+    if not path.exists():
+        return {slot: [] for slot in LOCK_SLOTS}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HoldoutLocked(f"{path} is unreadable ({exc}); refusing to run the holdout") from exc
+    if not isinstance(data, dict):
+        raise HoldoutLocked(f"{path} is malformed; refusing to run the holdout")
+    if any(slot in data for slot in LOCK_SLOTS):
+        return {slot: list(data.get(slot) or []) for slot in LOCK_SLOTS}
+    # Legacy single-payload lock: any such file is a prior trialguard holdout run.
+    return {"trialguard": [data], "baseline": []}
+
+
 def ensure_holdout_allowed(config: Config, selected: list[dict[str, str]]) -> None:
-    """Refuse a second holdout run unless explicitly forced; any split that includes
-    holdout trials is guarded, and the lock lives at a fixed path regardless of --out."""
+    """Refuse a second holdout run of the same mode unless explicitly forced.
+
+    TrialGuard and the LLM-only baseline each get exactly one holdout evaluation in
+    their own slot of the append-only ledger, so running one never blocks the other.
+    """
     if not _includes_holdout(selected) or config.force_holdout:
         return
     lock = _holdout_lock_path(config.bench_dir)
-    legacy = _legacy_holdout_results(config.bench_dir / "results")
-    if lock.exists() or legacy:
-        names = [lock.name] + [path.name for path in legacy]
+    mode = _lock_mode(config)
+    entries = _read_lock(lock)[mode] if lock.exists() else []
+    legacy = _legacy_for_mode(
+        _legacy_holdout_results(config.bench_dir / "results"), mode
+    )
+    if entries or legacy:
+        names = ([lock.name] if entries else []) + [path.name for path in legacy]
         raise HoldoutLocked(
-            "holdout already run "
-            f"({', '.join(names)}); the holdout runs exactly once. "
+            f"holdout already run for {mode} "
+            f"({', '.join(names)}); the holdout runs exactly once per mode. "
             "Pass --i-know-holdout-is-final to rerun deliberately"
         )
 
 
 def write_holdout_lock(
-    config: Config, selected: list[dict[str, str]], split_hash: str | None
+    config: Config,
+    selected: list[dict[str, str]],
+    split_hash: str | None,
+    gold_sha256: str,
 ) -> dict[str, Any]:
-    """Atomically record the one-shot holdout run *before* any audit starts."""
-    payload: dict[str, Any] = {
+    """Append this run to its mode's slot in the fixed-path, append-only lock."""
+    entry: dict[str, Any] = {
+        "mode": _lock_mode(config),
         "git_sha": git_sha(),
         "split_hash": split_hash,
+        "gold_sha256": gold_sha256,
         "utc_time": datetime.now(timezone.utc).isoformat(),
         "argv": list(config.argv),
         "force_holdout": config.force_holdout,
@@ -153,10 +208,12 @@ def write_holdout_lock(
     }
     path = _holdout_lock_path(config.bench_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
+    data = _read_lock(path) if path.exists() else {slot: [] for slot in LOCK_SLOTS}
+    data.setdefault(entry["mode"], []).append(entry)
     temp = path.with_name(path.name + ".tmp")
-    temp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     os.replace(temp, path)
-    return payload
+    return entry
 
 
 def default_out(config: Config) -> Path:
@@ -262,12 +319,31 @@ def _validate_trial_gold(trial: dict[str, str], outcomes: list[dict[str, str]]) 
         )
     for row in outcomes:
         category = row.get("gold_category", "")
+        registered_id = row.get("registered_id")
         if category not in metrics.REGISTERED_CATEGORIES:
             raise GoldValidationError(
-                f"row {row['_line']} ({nct_id} {row.get('registered_id')}): "
+                f"row {row['_line']} ({nct_id} {registered_id}): "
                 f"gold_category {category!r} is not one of "
                 f"{list(metrics.REGISTERED_CATEGORIES)}"
             )
+        role = (row.get("role") or "").strip()
+        if role not in ("primary", "secondary"):
+            raise GoldValidationError(
+                f"row {row['_line']} ({nct_id} {registered_id}): role {role!r} "
+                "must be 'primary' or 'secondary'"
+            )
+        if role == "primary" and category in SECONDARY_ONLY_CATEGORIES:
+            raise GoldValidationError(
+                f"row {row['_line']} ({nct_id} {registered_id}): {category} is only "
+                "valid on a secondary row"
+            )
+        if role == "secondary" and category in PRIMARY_ONLY_CATEGORIES:
+            raise GoldValidationError(
+                f"row {row['_line']} ({nct_id} {registered_id}): {category} is only "
+                "valid on a primary row"
+            )
+
+    new_counts: dict[str, int] = {}
     for column in ("gold_new_primary", "gold_new_secondary"):
         raw = trial.get(column, "")
         try:
@@ -280,11 +356,60 @@ def _validate_trial_gold(trial: dict[str, str], outcomes: list[dict[str, str]]) 
             raise GoldValidationError(
                 f"row {trial['_line']} ({nct_id}): {column} {value} is negative"
             )
+        new_counts[column] = value
     if trial.get("gold_discrepant") not in ("0", "1"):
         raise GoldValidationError(
             f"row {trial['_line']} ({nct_id}): gold_discrepant "
             f"{trial.get('gold_discrepant')!r} must be 0 or 1"
         )
+
+    major = new_counts["gold_new_primary"] > 0
+    for row in outcomes:
+        category = row.get("gold_category", "")
+        if category in ("PRIMARY_DEMOTED", "SECONDARY_PROMOTED", "MISSING_PRIMARY"):
+            major = True
+        if category == "METRIC_CHANGED" and (row.get("role") or "").strip() == "primary":
+            major = True
+    expected = "1" if major else "0"
+    if trial["gold_discrepant"] != expected:
+        raise GoldValidationError(
+            f"row {trial['_line']} ({nct_id}): gold_discrepant is "
+            f"{trial['gold_discrepant']} but the major-set rule gives {expected} "
+            "(PRIMARY_DEMOTED, SECONDARY_PROMOTED, MISSING_PRIMARY, NEW_PRIMARY, "
+            "or primary METRIC_CHANGED)"
+        )
+
+
+def _reject_duplicate_trials(trials: list[dict[str, str]]) -> None:
+    seen: dict[str, str] = {}
+    for row in trials:
+        nct_id = (row.get("nct_id") or "").strip()
+        if not nct_id:
+            continue
+        if nct_id in seen:
+            raise GoldValidationError(
+                f"row {row['_line']} ({nct_id}): duplicate nct_id, already on row "
+                f"{seen[nct_id]} of gold_trials.csv"
+            )
+        seen[nct_id] = row["_line"]
+
+
+def _reject_duplicate_outcomes(outcomes: list[dict[str, str]]) -> None:
+    seen: dict[tuple[str, str], str] = {}
+    for row in outcomes:
+        nct_id = (row.get("nct_id") or "").strip()
+        registered_id = (row.get("registered_id") or "").strip()
+        if not registered_id:
+            raise GoldValidationError(
+                f"row {row['_line']} ({nct_id}): registered_id is blank in gold_outcomes.csv"
+            )
+        key = (nct_id, registered_id)
+        if key in seen:
+            raise GoldValidationError(
+                f"row {row['_line']} ({nct_id} {registered_id}): duplicate "
+                f"(nct_id, registered_id), already on row {seen[key]} of gold_outcomes.csv"
+            )
+        seen[key] = row["_line"]
 
 
 def validate_config(
@@ -295,6 +420,8 @@ def validate_config(
         raise ValueError("runs must be >= 1")
     trials = _read_csv(config.bench_dir / "gold_trials.csv", TRIALS_COLUMNS)
     outcomes_rows = _read_csv(config.bench_dir / "gold_outcomes.csv", OUTCOMES_COLUMNS)
+    _reject_duplicate_trials(trials)
+    _reject_duplicate_outcomes(outcomes_rows)
 
     selected = _select_trials(config, trials)
     if not selected:
@@ -342,14 +469,24 @@ def _record_usage(usages: list[Any], holder: Any) -> None:
 
 
 def _outcome_keys(nct_id: str, decisions: Any) -> dict[str, str]:
-    """Stability keys for every decision category plus each registered outcome's verdict."""
+    """Stability keys: one per registered outcome, plus one per novel outcome.
+
+    A registered decision contributes only its ``:reg:{registered_id}`` key, so a
+    verdict swap flips exactly one key per outcome. ``:cat:{category}#{ordinal}`` keys
+    exist only for genuinely new (``NEW_*``, no registered id, not absorbed) outcomes.
+    """
     keys = {
         f"{nct_id}:reg:{registered_id}": category
         for registered_id, category in _registered_predictions(decisions).items()
     }
+    absorbed = _absorbed_indices(decisions)
     per_category: dict[str, int] = {}
     for decision in decisions:
         category = _label(decision.category)
+        if category not in NEW_CATEGORIES or decision.registered_id is not None:
+            continue
+        if decision.reported_index is not None and decision.reported_index in absorbed:
+            continue
         ordinal = per_category.get(category, 0)
         per_category[category] = ordinal + 1
         keys[f"{nct_id}:cat:{category}#{ordinal}"] = category
@@ -422,12 +559,9 @@ def run(
         config.argv = tuple(argv)
     trials, outcomes_rows, selected, recorded_hash = validate_config(config)
     ensure_holdout_allowed(config, selected)
-
-    lock = (
-        write_holdout_lock(config, selected, recorded_hash)
-        if _includes_holdout(selected)
-        else None
-    )
+    gold_hash = gold_content_hash(config.bench_dir)
+    guard_holdout = _includes_holdout(selected)
+    holdout_lock: dict[str, Any] | None = None
 
     outcomes_by_trial: dict[str, list[dict[str, str]]] = {}
     for row in outcomes_rows:
@@ -451,17 +585,27 @@ def run(
             continue
 
         results: list[Any] = []
+        failure: str | None = None
         for attempt in range(config.runs):
+            if guard_holdout and holdout_lock is None:
+                # Written immediately before the first paid call: a run that skips
+                # everything never burns the lock, a mid-run crash still leaves it.
+                holdout_lock = write_holdout_lock(
+                    config, selected, recorded_hash, gold_hash
+                )
             try:
                 result = audit_fn(nct_id, client=client, llm=llm, embedder=embedder, pdf=pdf)
             except Exception as exc:
                 _record_usage(usages, exc)
-                skipped.append(
-                    {"nct_id": nct_id, "reason": f"audit failed on run {attempt + 1}: {exc}"}
-                )
+                failure = f"audit failed on run {attempt + 1}: {exc}"
                 break
             _record_usage(usages, result)
             results.append(result)
+        if failure is not None:
+            # Any failed repeat makes the trial incomplete: it is skipped, never in
+            # per_trial/stability/metrics, but its spend still counts in the total.
+            skipped.append({"nct_id": nct_id, "reason": failure})
+            continue
         if not results:
             continue
 
@@ -537,8 +681,8 @@ def run(
             trial_stability = metrics.trial_stability(run_trial_maps)
 
     total_usd = sum(float(getattr(usage, "usd", 0.0)) for usage in usages)
+    billed_runs = len(usages)
     n_trials = len(per_trial)
-    n_papers_audited = n_trials + len(abstract_only)
     result: dict[str, Any] = {
         "config": {
             "split": config.split,
@@ -551,7 +695,8 @@ def run(
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "git_sha": git_sha(),
         "split_hash": recorded_hash,
-        "holdout_lock": lock,
+        "gold_sha256": gold_hash,
+        "holdout_lock": holdout_lock,
         "n_trials": n_trials,
         "n_outcome_decisions": headline["outcome"]["n"],
         "n_drift_flagged": len(drift_flagged),
@@ -564,7 +709,7 @@ def run(
             "n_quotes": len(aligned_flags),
             "cost": metrics.cost_metrics(usages),
             "total_usd": total_usd,
-            "mean_usd_per_paper_per_run": total_usd / (n_papers_audited * config.runs),
+            "mean_usd_per_paper_per_run": (total_usd / billed_runs) if billed_runs else 0.0,
         },
         "metrics_no_drift": no_drift,
         "per_trial": per_trial,
@@ -592,7 +737,9 @@ def run(
 
     out_path = config.out or default_out(config)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    temp = out_path.with_name(out_path.name + ".tmp")
+    temp.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    os.replace(temp, out_path)
     return result
 
 
@@ -764,7 +911,8 @@ def main(
         _load_dotenv(ROOT / ".env")
         if config.runs < 1:
             raise ValueError("--runs must be >= 1")
-        validate_config(config)
+        _, _, selected, _ = validate_config(config)
+        ensure_holdout_allowed(config, selected)
         if (audit_fn is None or llm is None) and not os.environ.get(
             "TRIALGUARD_LLM_API_KEY"
         ):

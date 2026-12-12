@@ -2,6 +2,7 @@ import contextlib
 import csv
 import hashlib
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -191,6 +192,18 @@ def test_split_largest_remainder_hits_global_share_and_min_one() -> None:
         assert sum(
             row["split"] == "dev" for row in five if row["journal"] == f"Journal {journal}"
         ) >= 1
+
+
+def test_largest_remainder_keeps_a_holdout_in_a_two_trial_stratum() -> None:
+    from bench.split import largest_remainder
+
+    allocation = largest_remainder(
+        [2, 1, 1, 1], target=2, ranks=[0, 1, 2, 3], dev_fraction=0.4
+    )
+    assert allocation == [1, 1, 0, 0]
+    assert sum(allocation) == 2
+    # A size-2 stratum must not be filled to 2 dev (which would leave 0 holdout).
+    assert 2 - allocation[0] == 1
 
 
 def test_split_normalises_journal_names() -> None:
@@ -413,7 +426,7 @@ def test_runner_end_to_end_with_fake_audit(tmp_path: Path) -> None:
 def test_new_decisions_without_index_are_counted_per_decision(tmp_path: Path) -> None:
     _write_gold(
         tmp_path,
-        [_trial_row("NCT1", new_primary="3")],
+        [_trial_row("NCT1", new_primary="3", discrepant="1")],
         [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")],
     )
     decisions = [
@@ -484,8 +497,71 @@ def test_stability_covers_new_counts_and_trial_verdicts(tmp_path: Path) -> None:
         llm=None,
         embedder=None,
     )
-    assert result["metrics"]["stability"] == pytest.approx(2 / 3)
+    # One registered outcome key + one novel-outcome key; only the registered outcome
+    # is stable across runs, so 1/2 (the registered outcome used to be counted twice).
+    assert result["metrics"]["stability"] == pytest.approx(0.5)
     assert result["metrics"]["trial_stability"] == 0.0
+
+
+def test_outcome_verdict_swap_is_zero_stability(tmp_path: Path) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", discrepant="1")],
+        [
+            _outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT"),
+            _outcome_row("NCT1", "P2", "primary", "MISSING_PRIMARY"),
+        ],
+    )
+    state = {"n": 0}
+
+    def fake(nct, *, client, llm, embedder, pdf=None):
+        state["n"] += 1
+        if state["n"] % 2:
+            decisions = [
+                _decision("MATCHED_EXACT", "P1"),
+                _decision("MISSING_PRIMARY", "P2"),
+            ]
+        else:
+            decisions = [
+                _decision("MISSING_PRIMARY", "P1"),
+                _decision("MATCHED_EXACT", "P2"),
+            ]
+        return _result(nct, decisions, discrepant=True)
+
+    result = runner.run(
+        runner.Config(split="dev", runs=2, out=tmp_path / "out.json", bench_dir=tmp_path),
+        audit_fn=fake,
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    # Every registered outcome flipped: 100% flip must report 0.0, not 0.5.
+    assert result["metrics"]["stability"] == 0.0
+
+
+def test_absorbed_new_decision_never_produces_a_stability_key() -> None:
+    matched = SimpleNamespace(
+        category=Category.MATCHED_EXACT,
+        registered_id="P1",
+        reported_index=0,
+        absorbed=(0, 1),
+    )
+    absorbed_new = SimpleNamespace(
+        category=Category.NEW_PRIMARY,
+        registered_id=None,
+        reported_index=0,
+        absorbed=(),
+    )
+    genuine_new = SimpleNamespace(
+        category=Category.NEW_PRIMARY,
+        registered_id=None,
+        reported_index=5,
+        absorbed=(),
+    )
+    keys = runner._outcome_keys("NCT1", [matched, absorbed_new, genuine_new])
+    assert set(keys) == {"NCT1:reg:P1", "NCT1:cat:NEW_PRIMARY#0"}
+    assert keys["NCT1:reg:P1"] == "MATCHED_EXACT"
+    assert keys["NCT1:cat:NEW_PRIMARY#0"] == "NEW_PRIMARY"
 
 
 # --- holdout discipline --------------------------------------------------
@@ -510,12 +586,19 @@ def test_holdout_lock_is_fixed_path_records_state_and_guards_reruns(tmp_path: Pa
     assert result["config"]["force_holdout"] is False
 
     lock_path = tmp_path / "results" / "HOLDOUT_LOCK"
-    payload = json.loads(lock_path.read_text(encoding="utf-8"))
+    ledger = json.loads(lock_path.read_text(encoding="utf-8"))
+    assert set(ledger) == {"trialguard", "baseline"}
+    assert ledger["baseline"] == []
+    payload = ledger["trialguard"][0]
+    assert payload["mode"] == "trialguard"
     assert payload["split_hash"] == split_hash(trials)
     assert payload["argv"] == ["--split", "holdout"]
     assert payload["force_holdout"] is False
     assert payload["utc_time"]
     assert payload["git_sha"] is None or len(payload["git_sha"]) == 40
+    # A content hash over both CSVs is recorded in the lock and the results JSON.
+    assert payload["gold_sha256"] == runner.gold_content_hash(tmp_path)
+    assert result["gold_sha256"] == payload["gold_sha256"]
 
     with pytest.raises(runner.HoldoutLocked):
         runner.run(
@@ -610,8 +693,131 @@ def test_forced_holdout_records_flag_in_lock_and_json(tmp_path: Path) -> None:
         embedder=None,
     )
     assert result["config"]["force_holdout"] is True
-    lock = json.loads((tmp_path / "results" / "HOLDOUT_LOCK").read_text(encoding="utf-8"))
-    assert lock["force_holdout"] is True
+    ledger = json.loads((tmp_path / "results" / "HOLDOUT_LOCK").read_text(encoding="utf-8"))
+    assert ledger["trialguard"][0]["force_holdout"] is True
+
+
+def test_baseline_and_trialguard_holdout_use_their_own_slots(tmp_path: Path) -> None:
+    trials = [_trial_row("NCT1", split="holdout")]
+    _write_gold(
+        tmp_path,
+        trials,
+        [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")],
+        write_hash=True,
+    )
+    fake = lambda nct, *, client, llm, embedder, pdf=None: _result(  # noqa: E731
+        nct, [_decision("MATCHED_EXACT", "P1")], discrepant=False
+    )
+    first = runner.run(
+        runner.Config(split="holdout", out=tmp_path / "tg.json", bench_dir=tmp_path),
+        audit_fn=fake, client=None, llm=None, embedder=None,
+    )
+    assert first["n_trials"] == 1
+    # The LLM-only baseline is part of the same single holdout evaluation, in its own slot.
+    base = runner.run(
+        runner.Config(
+            split="holdout", baseline=True, out=tmp_path / "base.json", bench_dir=tmp_path
+        ),
+        audit_fn=fake, client=None, llm=None, embedder=None,
+    )
+    assert base["n_trials"] == 1
+    assert base["config"]["baseline"] is True
+
+    ledger = json.loads((tmp_path / "results" / "HOLDOUT_LOCK").read_text(encoding="utf-8"))
+    assert len(ledger["trialguard"]) == 1
+    assert len(ledger["baseline"]) == 1
+    assert ledger["baseline"][0]["mode"] == "baseline"
+
+    with pytest.raises(runner.HoldoutLocked):
+        runner.run(
+            runner.Config(split="holdout", out=tmp_path / "tg2.json", bench_dir=tmp_path),
+            audit_fn=fake, client=None, llm=None, embedder=None,
+        )
+    with pytest.raises(runner.HoldoutLocked):
+        runner.run(
+            runner.Config(
+                split="holdout", baseline=True, out=tmp_path / "base2.json", bench_dir=tmp_path
+            ),
+            audit_fn=fake, client=None, llm=None, embedder=None,
+        )
+
+    # A forced rerun is allowed and appended, not overwritten.
+    forced = runner.run(
+        runner.Config(
+            split="holdout",
+            baseline=True,
+            force_holdout=True,
+            out=tmp_path / "base3.json",
+            bench_dir=tmp_path,
+        ),
+        audit_fn=fake, client=None, llm=None, embedder=None,
+    )
+    assert forced["config"]["force_holdout"] is True
+    ledger = json.loads((tmp_path / "results" / "HOLDOUT_LOCK").read_text(encoding="utf-8"))
+    assert len(ledger["baseline"]) == 2
+    assert ledger["baseline"][1]["force_holdout"] is True
+
+
+def test_zero_audits_do_not_burn_the_holdout_lock(tmp_path: Path) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", split="holdout", open_access="0")],
+        [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")],
+        write_hash=True,
+    )
+    calls: list[str] = []
+
+    def fake(nct, *, client, llm, embedder, pdf=None):
+        calls.append(nct)
+        return _result(nct, [_decision("MATCHED_EXACT", "P1")], discrepant=False)
+
+    with pytest.raises(runner.EmptyBenchmarkError):
+        runner.run(
+            runner.Config(split="holdout", out=tmp_path / "out.json", bench_dir=tmp_path),
+            audit_fn=fake, client=None, llm=None, embedder=None,
+        )
+    assert calls == []
+    assert not (tmp_path / "results" / "HOLDOUT_LOCK").exists()
+    assert not (tmp_path / "out.json").exists()
+
+
+def test_crash_after_first_audit_leaves_the_lock(tmp_path: Path) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", split="holdout"), _trial_row("NCT2", split="holdout")],
+        [
+            _outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT"),
+            _outcome_row("NCT2", "P1", "primary", "MATCHED_EXACT"),
+        ],
+        write_hash=True,
+    )
+    state = {"n": 0}
+
+    def fake(nct, *, client, llm, embedder, pdf=None):
+        state["n"] += 1
+        if state["n"] == 1:
+            return _result(nct, [_decision("MATCHED_EXACT", "P1")], discrepant=False)
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        runner.run(
+            runner.Config(split="holdout", out=tmp_path / "out.json", bench_dir=tmp_path),
+            audit_fn=fake, client=None, llm=None, embedder=None,
+        )
+    assert (tmp_path / "results" / "HOLDOUT_LOCK").exists()
+    assert not (tmp_path / "out.json").exists()
+
+
+def test_gold_sha256_detects_label_edits(tmp_path: Path) -> None:
+    trials = [_trial_row("NCT1", split="holdout")]
+    _write_gold(
+        tmp_path, trials, [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")]
+    )
+    before = runner.gold_content_hash(tmp_path)
+    _write_gold(
+        tmp_path, trials, [_outcome_row("NCT1", "P1", "primary", "MISSING_PRIMARY")]
+    )
+    assert runner.gold_content_hash(tmp_path) != before
 
 
 def test_split_hash_mismatch_refuses_any_run(tmp_path: Path) -> None:
@@ -687,6 +893,91 @@ def test_gold_validation_rejects_trial_without_outcomes(tmp_path: Path) -> None:
         runner.validate_config(runner.Config(split="dev", bench_dir=tmp_path))
 
 
+def test_gold_validation_rejects_duplicate_trial_rows(tmp_path: Path) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1"), _trial_row("NCT1")],
+        [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")],
+    )
+    with pytest.raises(runner.GoldValidationError, match="duplicate nct_id") as excinfo:
+        runner.validate_config(runner.Config(split="dev", bench_dir=tmp_path))
+    assert "row 3" in str(excinfo.value)
+
+
+def test_gold_validation_rejects_duplicate_outcome_rows(tmp_path: Path) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1")],
+        [
+            _outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT"),
+            _outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT"),
+        ],
+    )
+    with pytest.raises(runner.GoldValidationError, match="duplicate") as excinfo:
+        runner.validate_config(runner.Config(split="dev", bench_dir=tmp_path))
+    assert "row 3" in str(excinfo.value)
+
+
+def test_gold_validation_rejects_blank_registered_id(tmp_path: Path) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1")],
+        [_outcome_row("NCT1", "", "primary", "MATCHED_EXACT")],
+    )
+    with pytest.raises(runner.GoldValidationError, match="blank") as excinfo:
+        runner.validate_config(runner.Config(split="dev", bench_dir=tmp_path))
+    assert "row 2" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("role", "category", "message"),
+    [
+        ("secondary", "MISSING_PRIMARY", "only valid on a primary row"),
+        ("primary", "SECONDARY_PROMOTED", "only valid on a secondary row"),
+        ("primary", "MISSING_SECONDARY", "only valid on a secondary row"),
+        ("secondary", "PRIMARY_DEMOTED", "only valid on a primary row"),
+    ],
+)
+def test_gold_validation_rejects_role_category_mismatch(
+    tmp_path: Path, role, category, message
+) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1")],
+        [_outcome_row("NCT1", "X1", role, category)],
+    )
+    with pytest.raises(runner.GoldValidationError, match=message):
+        runner.validate_config(runner.Config(split="dev", bench_dir=tmp_path))
+
+
+def test_gold_validation_enforces_the_major_set_rule(tmp_path: Path) -> None:
+    # Claims discrepant, but nothing in the major set applies.
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", discrepant="1")],
+        [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")],
+    )
+    with pytest.raises(runner.GoldValidationError, match="major-set"):
+        runner.validate_config(runner.Config(split="dev", bench_dir=tmp_path))
+
+    # A primary METRIC_CHANGED is major, so discrepant=0 contradicts it.
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", discrepant="0")],
+        [_outcome_row("NCT1", "P1", "primary", "METRIC_CHANGED")],
+    )
+    with pytest.raises(runner.GoldValidationError, match="major-set"):
+        runner.validate_config(runner.Config(split="dev", bench_dir=tmp_path))
+
+    # A secondary-only change is not major and leaves discrepant=0 valid.
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", discrepant="0")],
+        [_outcome_row("NCT1", "S1", "secondary", "TIMEPOINT_CHANGED")],
+    )
+    runner.validate_config(runner.Config(split="dev", bench_dir=tmp_path))
+
+
 # --- cost ----------------------------------------------------------------
 
 
@@ -699,15 +990,19 @@ class _Boom(Exception):
 def test_cost_totals_every_run_and_failed_attempts(tmp_path: Path) -> None:
     _write_gold(
         tmp_path,
-        [_trial_row("NCT1")],
-        [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")],
+        [_trial_row("NCT1"), _trial_row("NCT2")],
+        [
+            _outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT"),
+            _outcome_row("NCT2", "P1", "primary", "MATCHED_EXACT"),
+        ],
     )
-    state = {"n": 0}
+    state = {"nct1": 0}
 
     def fake(nct, *, client, llm, embedder, pdf=None):
-        state["n"] += 1
-        if state["n"] == 2:
-            raise _Boom(Usage(input_tokens=10, output_tokens=5, usd=0.005))
+        if nct == "NCT1":
+            state["nct1"] += 1
+            if state["nct1"] == 2:
+                raise _Boom(Usage(input_tokens=10, output_tokens=5, usd=0.005))
         return _result(nct, [_decision("MATCHED_EXACT", "P1")], discrepant=False)
 
     result = runner.run(
@@ -717,9 +1012,86 @@ def test_cost_totals_every_run_and_failed_attempts(tmp_path: Path) -> None:
         llm=None,
         embedder=None,
     )
-    assert result["usage"]["total_usd"] == pytest.approx(0.007)
-    assert result["metrics"]["mean_usd_per_paper_per_run"] == pytest.approx(0.0035)
+    # NCT1 failed a repeat: skipped and out of per_trial, but all spend counts.
+    assert [row["nct_id"] for row in result["per_trial"]] == ["NCT2"]
     assert result["skipped"][0]["nct_id"] == "NCT1"
+    assert result["usage"]["total_usd"] == pytest.approx(0.011)
+    assert result["metrics"]["total_usd"] == pytest.approx(0.011)
+    # 4 billed attempts ($0.002, $0.005, $0.002, $0.002), not n_trials * runs = 2.
+    assert result["metrics"]["mean_usd_per_paper_per_run"] == pytest.approx(0.011 / 4)
+
+
+def test_partial_failure_on_any_repeat_is_excluded_consistently(tmp_path: Path) -> None:
+    # Neon's runs=5 repro: NCT1 succeeds run 1 ($0.05) then aborts on run 2.
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1"), _trial_row("NCT2")],
+        [
+            _outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT"),
+            _outcome_row("NCT2", "P1", "primary", "MATCHED_EXACT"),
+        ],
+    )
+    state = {"nct1": 0}
+
+    def fake(nct, *, client, llm, embedder, pdf=None):
+        if nct == "NCT1":
+            state["nct1"] += 1
+            if state["nct1"] == 2:
+                raise RuntimeError("transient 502")
+            return _result(
+                nct, [_decision("MATCHED_EXACT", "P1")], discrepant=False,
+                usage=Usage(input_tokens=1, output_tokens=1, usd=0.05),
+            )
+        return _result(
+            nct, [_decision("MATCHED_EXACT", "P1")], discrepant=False,
+            usage=Usage(input_tokens=1, output_tokens=1, usd=0.01),
+        )
+
+    result = runner.run(
+        runner.Config(split="dev", runs=5, out=tmp_path / "out.json", bench_dir=tmp_path),
+        audit_fn=fake,
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    assert [row["nct_id"] for row in result["per_trial"]] == ["NCT2"]
+    assert [row["nct_id"] for row in result["skipped"]] == ["NCT1"]
+    assert "run 2" in result["skipped"][0]["reason"]
+    # n_trials counts only complete trials; NCT1 never enters the metrics.
+    assert result["n_trials"] == 1
+    assert result["metrics"]["outcome"]["n"] == 1
+    assert result["metrics"]["stability"] == 1.0
+    assert result["metrics"]["trial_stability"] == 1.0
+    # Spend includes NCT1's aborted run: 0.05 + 5 * 0.01 = $0.10 over 6 billed runs.
+    assert result["usage"]["total_usd"] == pytest.approx(0.10)
+    assert result["metrics"]["mean_usd_per_paper_per_run"] == pytest.approx(0.10 / 6)
+
+
+def test_results_write_is_atomic(tmp_path: Path, monkeypatch) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1")],
+        [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")],
+    )
+    out = tmp_path / "out.json"
+    out.write_text("SENTINEL", encoding="utf-8")
+
+    def boom(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError):
+        runner.run(
+            runner.Config(split="dev", out=out, bench_dir=tmp_path),
+            audit_fn=lambda nct, *, client, llm, embedder, pdf=None: _result(
+                nct, [_decision("MATCHED_EXACT", "P1")], discrepant=False
+            ),
+            client=None,
+            llm=None,
+            embedder=None,
+        )
+    # The existing result file is never truncated by a failed write.
+    assert out.read_text(encoding="utf-8") == "SENTINEL"
 
 
 # --- abstract_only and drift --------------------------------------------
@@ -790,6 +1162,59 @@ def test_drift_trials_stay_in_headline_with_a_no_drift_subset(tmp_path: Path) ->
 
 def test_main_refuses_invalid_runs_before_loading_anything(tmp_path: Path) -> None:
     assert runner.main(["--runs", "0", "--bench-dir", str(tmp_path)]) == 2
+
+
+def test_main_refuses_a_locked_holdout_before_loading_the_embedder(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", split="holdout")],
+        [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")],
+        write_hash=True,
+    )
+    results = tmp_path / "results"
+    results.mkdir()
+    (results / "HOLDOUT_LOCK").write_text(
+        json.dumps({"trialguard": [{"mode": "trialguard"}], "baseline": []}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setenv("TRIALGUARD_LLM_API_KEY", "x")
+
+    class _ExplodingEmbedder:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("embedder loaded before the holdout preflight")
+
+    monkeypatch.setitem(
+        sys.modules, "trialguard.embed", types.SimpleNamespace(FastEmbedder=_ExplodingEmbedder)
+    )
+    out = tmp_path / "o.json"
+    assert runner.main(["--split", "holdout", "--bench-dir", str(tmp_path), "--out", str(out)]) == 2
+    assert not out.exists()
+
+
+def test_legacy_results_error_names_the_file_that_exists(tmp_path: Path) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", split="holdout")],
+        [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")],
+        write_hash=True,
+    )
+    results = tmp_path / "results"
+    results.mkdir()
+    (results / "holdout.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(runner.HoldoutLocked) as excinfo:
+        runner.run(
+            runner.Config(split="holdout", out=tmp_path / "o.json", bench_dir=tmp_path),
+            audit_fn=lambda *a, **k: None,
+            client=None,
+            llm=None,
+            embedder=None,
+        )
+    message = str(excinfo.value)
+    assert "holdout.json" in message
+    assert "HOLDOUT_LOCK" not in message
 
 
 def test_main_requires_api_key_before_loading_the_embedder(

@@ -61,8 +61,10 @@ def largest_remainder(
             allocation[index] = 1
         allocation[index] = min(allocation[index], size)
 
-    fractional = [ideals[index] - math.floor(ideals[index]) for index in range(count)]
-    order = sorted(range(count), key=lambda index: (-fractional[index], ranks[index]))
+    # Remaining deficit after the minimum bump, not the raw fractional part: a stratum
+    # already pushed from 0 to 1 must not then win a second slot ahead of an empty one.
+    deficit = [ideals[index] - allocation[index] for index in range(count)]
+    order = sorted(range(count), key=lambda index: (-deficit[index], ranks[index]))
 
     remainder = target - sum(allocation)
     while remainder > 0:
