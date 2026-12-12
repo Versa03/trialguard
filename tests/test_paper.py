@@ -1,5 +1,6 @@
 import base64
 import json
+import time
 from pathlib import Path
 
 import httpx
@@ -14,7 +15,6 @@ from trialguard.paper import (
     parse_jats,
     parse_pdf,
 )
-
 FIXTURES = Path(__file__).parent / "fixtures" / "paper"
 JATS_XML = (FIXTURES / "PMC4700047.jats.xml").read_text(encoding="utf-8")
 PDF_DATA = (FIXTURES / "two_column.pdf").read_bytes()
@@ -465,6 +465,60 @@ def test_an_author_manuscript_europe_pmc_refuses_is_read_from_ncbi():
 
     paper = fetch_oa_paper("PMC4700047", _client(handler))
     assert paper is not None and "methods" in names(paper)
+    assert paper.source == "author_manuscript"
+
+
+def test_ncbi_429_retries_once_after_the_capped_retry_after(monkeypatch):
+    calls = []
+    waits = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "www.ebi.ac.uk":
+            return httpx.Response(500)
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "30"})
+        return httpx.Response(200, text=JATS_XML)
+
+    monkeypatch.setattr(time, "sleep", waits.append)
+    paper = fetch_oa_paper("PMC4700047", _client(handler))
+    assert paper is not None and paper.source == "author_manuscript"
+    assert len(calls) == 2
+    assert waits == [3.0]
+
+
+def test_ncbi_429_twice_gives_up_without_a_third_request(monkeypatch):
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "www.ebi.ac.uk":
+            return httpx.Response(500)
+        calls.append(request)
+        return httpx.Response(429, headers={"Retry-After": "0"})
+
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    assert fetch_oa_paper("PMC4700047", _client(handler)) is None
+    assert len(calls) == 2
+
+
+def test_ncbi_params_include_tool_and_only_include_email_when_configured(monkeypatch):
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "www.ebi.ac.uk":
+            return httpx.Response(500)
+        seen.append(dict(request.url.params))
+        return httpx.Response(200, text=JATS_XML)
+
+    monkeypatch.delenv("TRIALGUARD_CONTACT_EMAIL", raising=False)
+    assert fetch_oa_paper("PMC4700047", _client(handler)) is not None
+    assert seen[-1]["tool"] == "trialguard"
+    assert seen[-1]["db"] == "pmc" and seen[-1]["id"] == "4700047"
+    assert "email" not in seen[-1]
+
+    monkeypatch.setenv("TRIALGUARD_CONTACT_EMAIL", "trials@example.org")
+    assert fetch_oa_paper("PMC4700047", _client(handler)) is not None
+    assert seen[-1]["email"] == "trials@example.org"
 
 
 def test_no_full_text_from_either_source_is_none_not_an_error():

@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 RegisteredRole = Literal["primary", "secondary"]
 ReportedRole = Literal["primary", "secondary", "unspecified"]
-PaperSource = Literal["oa_xml", "pdf", "abstract_only"]
+PaperSource = Literal["oa_xml", "author_manuscript", "pdf", "abstract_only"]
 
 
 class Frozen(BaseModel):
