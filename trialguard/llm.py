@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any, Protocol
 
 import httpx
@@ -15,9 +16,19 @@ DEFAULT_MODEL = "gemini-2.5-flash"
 DEFAULT_USD_PER_MTOK_IN = 0.30
 DEFAULT_USD_PER_MTOK_OUT = 2.50
 
+_ERROR_BODY_LIMIT = 1000
+
 
 class LLMError(RuntimeError):
     """The endpoint failed or returned an unusable response."""
+
+
+class LLMResponseError(ValueError):
+    """HTTP 200 but the message content was unusable; carries billed usage."""
+
+    def __init__(self, message: str, usage: Usage | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage or Usage()
 
 
 class LLMClient(Protocol):
@@ -38,11 +49,12 @@ class OpenAICompatibleClient:
         usd_per_mtok_out: float | None = None,
         reasoning_effort: str | None = None,
     ) -> None:
+        self._owns_client = client is None
         self._client = client if client is not None else httpx.Client(timeout=120.0)
         self.base_url = (
             base_url or os.getenv("TRIALGUARD_LLM_BASE_URL") or DEFAULT_BASE_URL
         ).rstrip("/")
-        self.api_key = api_key if api_key is not None else os.getenv("TRIALGUARD_LLM_API_KEY")
+        self._api_key = api_key if api_key is not None else os.getenv("TRIALGUARD_LLM_API_KEY")
         self.model = model or os.getenv("TRIALGUARD_LLM_MODEL") or DEFAULT_MODEL
         self.usd_per_mtok_in = _env_float(
             "TRIALGUARD_LLM_USD_PER_MTOK_IN", DEFAULT_USD_PER_MTOK_IN, usd_per_mtok_in
@@ -51,8 +63,31 @@ class OpenAICompatibleClient:
             "TRIALGUARD_LLM_USD_PER_MTOK_OUT", DEFAULT_USD_PER_MTOK_OUT, usd_per_mtok_out
         )
         if reasoning_effort is None:
-            reasoning_effort = os.getenv("TRIALGUARD_LLM_REASONING_EFFORT", "none")
-        self.reasoning_effort = reasoning_effort
+            env_effort = os.getenv("TRIALGUARD_LLM_REASONING_EFFORT")
+            if env_effort is not None:
+                reasoning_effort = env_effort
+            elif "gemini-2.5-flash" in self.model:
+                reasoning_effort = "none"
+            else:
+                reasoning_effort = ""
+        self.reasoning_effort = reasoning_effort or ""
+
+    def __enter__(self) -> "OpenAICompatibleClient":
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def __repr__(self) -> str:
+        return (
+            f"OpenAICompatibleClient(base_url={self.base_url!r}, "
+            f"model={self.model!r}, "
+            f"api_key={'set' if self._api_key else 'unset'})"
+        )
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
 
     def complete_json(self, prompt: str, schema: dict) -> tuple[dict, Usage]:
         payload: dict[str, Any] = {
@@ -77,33 +112,67 @@ class OpenAICompatibleClient:
             raise LLMError(f"LLM request failed: {exc}") from exc
 
         if response.status_code >= 400:
-            raise LLMError(f"LLM request failed with HTTP {response.status_code}")
+            body = response.text[:_ERROR_BODY_LIMIT]
+            if self._api_key:
+                body = body.replace(self._api_key, "***")
+            raise LLMError(
+                f"LLM request failed with HTTP {response.status_code}: {body}"
+            )
 
         try:
             data = response.json()
         except ValueError as exc:
             raise LLMError("LLM response was not valid JSON") from exc
+        if not isinstance(data, dict):
+            raise LLMError("LLM response JSON was not an object")
+
+        usage_raw = data.get("usage")
+        if not isinstance(usage_raw, dict):
+            usage_raw = {}
+        input_tokens = int(usage_raw.get("prompt_tokens") or 0)
+        output_tokens = int(usage_raw.get("completion_tokens") or 0)
+        usage = Usage(
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            usd=(
+                input_tokens / 1_000_000 * self.usd_per_mtok_in
+                + output_tokens / 1_000_000 * self.usd_per_mtok_out
+            ),
+        )
 
         try:
-            content = data["choices"][0]["message"]["content"]
+            choice = data["choices"][0]
         except (KeyError, IndexError, TypeError) as exc:
-            raise LLMError("LLM response had no choices[0].message.content") from exc
+            raise LLMResponseError("LLM response had no choices[0]", usage) from exc
+        if not isinstance(choice, dict):
+            raise LLMResponseError("LLM response choice was not an object", usage)
+        if choice.get("finish_reason") == "length":
+            raise LLMResponseError(
+                "LLM response was truncated (finish_reason=length)", usage
+            )
+        try:
+            content = choice["message"]["content"]
+        except (KeyError, TypeError) as exc:
+            raise LLMResponseError(
+                "LLM response had no choices[0].message.content", usage
+            ) from exc
 
-        parsed = _parse_content(content)
-        usage = data.get("usage") or {}
-        input_tokens = int(usage.get("prompt_tokens") or 0)
-        output_tokens = int(usage.get("completion_tokens") or 0)
-        usd = (
-            input_tokens / 1_000_000 * self.usd_per_mtok_in
-            + output_tokens / 1_000_000 * self.usd_per_mtok_out
-        )
-        return parsed, Usage(input_tokens=input_tokens, output_tokens=output_tokens, usd=usd)
+        try:
+            parsed = _parse_content(content)
+        except ValueError as exc:
+            raise LLMResponseError(
+                f"LLM message content was not valid JSON: {exc}", usage
+            ) from exc
+        return parsed, usage
 
     def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
         return headers
+
+
+_FENCE = re.compile(r"^```[^\n]*\n?(?P<body>.*?)```\s*$", re.DOTALL)
 
 
 def _parse_content(content: Any) -> dict:
@@ -115,7 +184,11 @@ def _parse_content(content: Any) -> dict:
         )
     if not isinstance(content, str):
         raise ValueError("LLM message content was not text")
-    parsed = json.loads(content)
+    text = content.strip()
+    fenced = _FENCE.match(text)
+    if fenced:
+        text = fenced.group("body").strip()
+    parsed = json.loads(text)
     if not isinstance(parsed, dict):
         raise ValueError("LLM message content was not a JSON object")
     return parsed
