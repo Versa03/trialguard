@@ -1,0 +1,45 @@
+{
+ "_note": "Copy of ctgov_NCT04492748.json with dates moved to exercise both drift flags; nctId and outcomes are unchanged.",
+ "protocolSection": {
+  "identificationModule": {
+   "nctId": "NCT04492748",
+   "briefTitle": "Rotator Cuff Tendinopathy Conservative Treatment With Collagen, PRP or Both"
+  },
+  "statusModule": {
+   "studyFirstPostDateStruct": {
+    "date": "2022-02-01",
+    "type": "ACTUAL"
+   },
+   "primaryCompletionDateStruct": {
+    "date": "2021-09-30",
+    "type": "ESTIMATED"
+   },
+   "lastUpdatePostDateStruct": {
+    "date": "2023-01-15",
+    "type": "ACTUAL"
+   }
+  },
+  "outcomesModule": {
+   "primaryOutcomes": [
+    {
+     "measure": "Change in EQ-5D-5L index from baseline to 24 week",
+     "description": "EQ-5D-5L index estimated from EQ-5D-5L desrcriptive system based on Polish directly measured value set. Mininmum: -0.590; Maximum: 1.0; More points means better outcome.",
+     "timeFrame": "Change from baseline to 24 weeks"
+    },
+    {
+     "measure": "QuickDASH (Disabilities of Arm, Shoulder and Hand) questionnaire summary score change from baseline to 24 weeks",
+     "description": "Range: 0 (the best outcome) - 100 (the worst outcome).",
+     "timeFrame": "Change from baseline to 24 weeks"
+    }
+   ]
+  },
+  "referencesModule": {
+   "references": [
+    {
+     "pmid": "36536333",
+     "type": "DERIVED"
+    }
+   ]
+  }
+ }
+}

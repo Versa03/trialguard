@@ -1,0 +1,66 @@
+{
+ "protocolSection": {
+  "identificationModule": {
+   "nctId": "NCT03876145",
+   "briefTitle": "The Four Methods of Ovarian Stimulation in Patients With Polycystic Ovarian Syndrome"
+  },
+  "statusModule": {
+   "studyFirstPostDateStruct": {
+    "date": "2019-03-15",
+    "type": "ACTUAL"
+   },
+   "primaryCompletionDateStruct": {
+    "date": "2019-05-05",
+    "type": "ACTUAL"
+   },
+   "lastUpdatePostDateStruct": {
+    "date": "2021-04-20",
+    "type": "ACTUAL"
+   }
+  },
+  "outcomesModule": {
+   "primaryOutcomes": [
+    {
+     "measure": "Fertilization rate",
+     "description": "The ratio of 2 pronuclear to total number of injected oocytes.",
+     "timeFrame": "16-18 hours after start of IVF or ICSI, which occurs on day of oocyte pick-up (34-36 hours after hCG administration [approximately Stimulation Day 10])."
+    },
+    {
+     "measure": "Implantation rate",
+     "description": "The ratio of total number of observed gestational sacs to total number of transferred embryos.",
+     "timeFrame": "4 weeks after embryo transfer"
+    },
+    {
+     "measure": "Clinical pregnancy rate",
+     "description": "The observation of gestational sac with heart beat by using trans-vaginal ultrasound.",
+     "timeFrame": "4 weeks after embryo transfer"
+    }
+   ],
+   "secondaryOutcomes": [
+    {
+     "measure": "ovarian hyper stimulation syndrome (OHSS) rate",
+     "description": "Total number of cases with symptoms of ovarian hyper-stimulation syndrome.",
+     "timeFrame": "Up to approximately 2 month after oocyte pick-up (34-36 hours after hCG administration [approximately Stimulation Day 10])."
+    },
+    {
+     "measure": "Total number of retrieved oocytes",
+     "description": "Total number of obtained oocytes which reported by embryologist.",
+     "timeFrame": "Day of oocyte pick-up, 34-36 hours after human curionic gonadotropin (hCG) administration (approximately Stimulation Day 10)."
+    },
+    {
+     "measure": "Quality of retrieved oocytes",
+     "description": "Total number of Meta-phase II oocytes which reported by embryologist.",
+     "timeFrame": "Day of oocyte pick-up, 34-36 hours after hCG administration (approximately Stimulation Day 10)."
+    }
+   ]
+  },
+  "referencesModule": {
+   "references": [
+    {
+     "pmid": "37340371",
+     "type": "DERIVED"
+    }
+   ]
+  }
+ }
+}
