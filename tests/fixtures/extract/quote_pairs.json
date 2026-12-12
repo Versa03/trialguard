@@ -1,0 +1,210 @@
+[
+  {
+    "id": "hyphen-wrap",
+    "kind": "exact",
+    "paper": "The primary outcome was myocar-\ndial infarction within 12 months.",
+    "quote": "myocardial infarction within 12 months"
+  },
+  {
+    "id": "ligature-ffi",
+    "kind": "exact",
+    "paper": "Eﬃcacy was assessed by the investigator.",
+    "quote": "efficacy was assessed by the investigator"
+  },
+  {
+    "id": "curly-double-quotes",
+    "kind": "exact",
+    "paper": "The “primary” endpoint was met.",
+    "quote": "the \"primary\" endpoint was met"
+  },
+  {
+    "id": "en-dash-range",
+    "kind": "exact",
+    "paper": "Treatment continued for 12–24 weeks.",
+    "quote": "treatment continued for 12-24 weeks"
+  },
+  {
+    "id": "em-dash",
+    "kind": "exact",
+    "paper": "Randomised controlled trial—placebo controlled.",
+    "quote": "randomised controlled trial—placebo controlled"
+  },
+  {
+    "id": "minus-sign",
+    "kind": "exact",
+    "paper": "Mean change of −2.4 points from baseline.",
+    "quote": "change of -2.4 points"
+  },
+  {
+    "id": "double-space",
+    "kind": "exact",
+    "paper": "Systolic blood  pressure was measured.",
+    "quote": "systolic blood pressure was measured"
+  },
+  {
+    "id": "line-break",
+    "kind": "exact",
+    "paper": "Heart\nfailure hospitalisation occurred.",
+    "quote": "heart failure hospitalisation occurred"
+  },
+  {
+    "id": "tab-whitespace",
+    "kind": "exact",
+    "paper": "Left\tventricular ejection fraction.",
+    "quote": "left ventricular ejection fraction"
+  },
+  {
+    "id": "fullwidth-nfkc",
+    "kind": "exact",
+    "paper": "ＡＳＡ was administered daily.",
+    "quote": "asa was administered daily"
+  },
+  {
+    "id": "non-breaking-space",
+    "kind": "exact",
+    "paper": "Body mass index was recorded.",
+    "quote": "body mass index was recorded"
+  },
+  {
+    "id": "hyphen-wrap-with-indent",
+    "kind": "exact",
+    "paper": "The cardiovas-\n cular endpoint was fatal.",
+    "quote": "cardiovascular endpoint was fatal"
+  },
+  {
+    "id": "ligature-fi",
+    "kind": "exact",
+    "paper": "Death was conﬁrmed by review.",
+    "quote": "death was confirmed by review"
+  },
+  {
+    "id": "curly-apostrophe",
+    "kind": "exact",
+    "paper": "The patient’s condition improved.",
+    "quote": "the patient's condition improved"
+  },
+  {
+    "id": "soft-hyphen",
+    "kind": "exact",
+    "paper": "Hyper­tension was treated with study drug.",
+    "quote": "hypertension was treated with study drug"
+  },
+  {
+    "id": "long-exact",
+    "kind": "exact",
+    "paper": "Progression-free survival was longer with treatment.",
+    "quote": "Progression-Free Survival was longer with treatment"
+  },
+  {
+    "id": "paraphrase-colon",
+    "kind": "fuzzy",
+    "paper": "The primary endpoint was all-cause mortality at 12 months.",
+    "quote": "primary endpoint: all-cause mortality at 12 months",
+    "expected": "primary endpoint was all-cause mortality at 12 months"
+  },
+  {
+    "id": "paraphrase-comma",
+    "kind": "fuzzy",
+    "paper": "Secondary outcomes included stroke and myocardial infarction.",
+    "quote": "secondary outcomes include stroke and myocardial infarction",
+    "expected": "myocardial infarction"
+  },
+  {
+    "id": "hyphen-vs-space",
+    "kind": "fuzzy",
+    "paper": "Progression-free survival was assessed.",
+    "quote": "progression free survival was assessed",
+    "expected": "progression-free survival was assessed"
+  },
+  {
+    "id": "leading-article",
+    "kind": "exact",
+    "paper": "The incidence of adverse events was 12%.",
+    "quote": "incidence of adverse events was 12%"
+  },
+  {
+    "id": "ci-en-dash",
+    "kind": "exact",
+    "paper": "Hazard ratio 0.75 (95% CI 0.65–0.86).",
+    "quote": "hazard ratio 0.75 (95% ci 0.65-0.86)"
+  },
+  {
+    "id": "quote-newline",
+    "kind": "exact",
+    "paper": "All-cause mortality was reduced.",
+    "quote": "all-cause\nmortality was reduced"
+  },
+  {
+    "id": "ligature-fl",
+    "kind": "exact",
+    "paper": "Blood ﬂow was restored.",
+    "quote": "blood flow was restored"
+  },
+  {
+    "id": "fullwidth-double-quotes",
+    "kind": "exact",
+    "paper": "“Severe” adverse events were rare.",
+    "quote": "\"severe\" adverse events were rare"
+  },
+  {
+    "id": "ligature-ff",
+    "kind": "exact",
+    "paper": "The treatment eﬀect was significant.",
+    "quote": "treatment effect was significant"
+  },
+  {
+    "id": "multiline-blank",
+    "kind": "exact",
+    "paper": "Body weight\n\n  change at week 24.",
+    "quote": "body weight change at week 24"
+  },
+  {
+    "id": "fuzzy-hyphen-drop",
+    "kind": "fuzzy",
+    "paper": "The primary endpoint was all-cause mortality at 12 months.",
+    "quote": "the primary endpoint was all cause mortality at 12 months",
+    "expected": "all-cause mortality at 12 months"
+  },
+  {
+    "id": "fuzzy-extra-word",
+    "kind": "fuzzy",
+    "paper": "All-cause mortality was 12% versus 15% at 12 months.",
+    "quote": "all-cause mortality was 12% versus 15% at month 12",
+    "expected": "all-cause mortality was 12% versus 15%"
+  },
+  {
+    "id": "fuzzy-comma-insert",
+    "kind": "fuzzy",
+    "paper": "Secondary outcomes included stroke and myocardial infarction.",
+    "quote": "secondary outcomes included stroke, and myocardial infarction",
+    "expected": "stroke and myocardial infarction"
+  },
+  {
+    "id": "fuzzy-verb-tense",
+    "kind": "fuzzy",
+    "paper": "Participants were followed for 24 months.",
+    "quote": "participants are followed for 24 months",
+    "expected": "followed for 24 months"
+  },
+  {
+    "id": "fuzzy-leading-the",
+    "kind": "fuzzy",
+    "paper": "An independent committee adjudicated all events.",
+    "quote": "the independent committee adjudicated all events",
+    "expected": "independent committee adjudicated all events"
+  },
+  {
+    "id": "fuzzy-dose",
+    "kind": "fuzzy",
+    "paper": "Patients received 10 mg twice daily.",
+    "quote": "patients received 10mg twice daily",
+    "expected": "received 10 mg twice daily"
+  },
+  {
+    "id": "fuzzy-score",
+    "kind": "fuzzy",
+    "paper": "The mean symptom score decreased by 3 points.",
+    "quote": "mean symptom score decreased by 3.0 points",
+    "expected": "mean symptom score decreased by 3 points"
+  }
+]
