@@ -298,19 +298,18 @@ def _inline_acronym_definitions(*texts: str) -> dict[str, str]:
 
 def registry_acronym_definitions(outcomes: Sequence[RegisteredOutcome]) -> dict[str, str]:
     """Acronym -> long form defined across a trial's registered measures and descriptions."""
-    # Outcome titles take precedence over incidental parentheticals in prose.
-    # Within a tier, an acronym defined two different ways is ambiguous, and
-    # guessing one would match a bare paper acronym to the wrong outcome.
-    definitions: dict[str, str] = {}
-    for texts in ([o.measure for o in outcomes], [o.description for o in outcomes]):
-        forms: dict[str, dict[str, str]] = {}
-        for text in texts:
-            for acronym, long_form in _inline_acronym_definitions(text.strip()).items():
-                forms.setdefault(acronym, {}).setdefault(_canonical_text(long_form), long_form)
-        for acronym, by_canonical in forms.items():
-            if acronym not in definitions and len(by_canonical) == 1:
-                definitions[acronym] = next(iter(by_canonical.values()))
-    return definitions
+    # An acronym defined two different ways anywhere in the registry is
+    # ambiguous; guessing one would match a bare paper acronym to the wrong
+    # outcome, so it is left unexpanded.
+    forms: dict[str, dict[str, str]] = {}
+    for text in (*(o.measure for o in outcomes), *(o.description for o in outcomes)):
+        for acronym, long_form in _inline_acronym_definitions(text.strip()).items():
+            forms.setdefault(acronym, {}).setdefault(_canonical_text(long_form), long_form)
+    return {
+        acronym: next(iter(by_canonical.values()))
+        for acronym, by_canonical in forms.items()
+        if len(by_canonical) == 1
+    }
 
 
 def _merge_acronym_definitions(

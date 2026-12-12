@@ -1049,7 +1049,7 @@ def test_registry_acronym_in_reported_parenthetical_use_expands_without_deleting
     assert "adverse event" in rep.text
 
 
-def test_registry_acronym_definitions_prefer_measures_over_descriptions() -> None:
+def test_registry_acronym_defined_differently_in_a_description_is_dropped() -> None:
     outcomes = (
         RegisteredOutcome(
             id="P1",
@@ -1064,7 +1064,7 @@ def test_registry_acronym_definitions_prefer_measures_over_descriptions() -> Non
         ),
     )
     trial_defs = registry_acronym_definitions(outcomes)
-    assert trial_defs["CR"] == "Complete remission"
+    assert "CR" not in trial_defs
 
 
 def test_registry_acronym_definitions_drop_conflicting_long_forms() -> None:
@@ -1074,3 +1074,29 @@ def test_registry_acronym_definitions_drop_conflicting_long_forms() -> None:
     )
     trial_defs = registry_acronym_definitions(outcomes)
     assert "ACM" not in trial_defs
+
+
+def test_registry_acronym_conflict_survives_a_repeated_definition() -> None:
+    outcomes = (
+        RegisteredOutcome(
+            id="P1",
+            role="primary",
+            measure="All Cause Mortality (ACM)",
+            description="Death from any cause, All Cause Mortality (ACM), at 12 months.",
+        ),
+        RegisteredOutcome(id="S1", role="secondary", measure="Acute Cardiac Monitoring (ACM)"),
+    )
+    assert "ACM" not in registry_acronym_definitions(outcomes)
+
+
+def test_registry_acronym_conflict_between_measure_and_description_is_dropped() -> None:
+    outcomes = (
+        RegisteredOutcome(id="P1", role="primary", measure="All Cause Mortality (ACM)"),
+        RegisteredOutcome(
+            id="S1",
+            role="secondary",
+            measure="Secondary outcome",
+            description="Hours of Acute Cardiac Monitoring (ACM) per patient.",
+        ),
+    )
+    assert "ACM" not in registry_acronym_definitions(outcomes)
