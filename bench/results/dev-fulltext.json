@@ -16,7 +16,7 @@
       "--max-usd",
       "0.25",
       "--out",
-      "C:/Users/ahmab/AppData/Local/Temp/claude/0923c09146a70e7e/d839ab70-e716-4140-a067-4b3fd2f99d4e/scratchpad/dev3/tg.json"
+      "bench/results/dev-fulltext.json"
     ]
   },
   "generated_at": "2026-12-12T11:17:09.040669+00:00",

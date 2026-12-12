@@ -17,7 +17,7 @@
       "--max-usd",
       "0.10",
       "--out",
-      "C:/Users/ahmab/AppData/Local/Temp/claude/0923c09146a70e7e/d839ab70-e716-4140-a067-4b3fd2f99d4e/scratchpad/dev3/base.json"
+      "bench/results/dev-fulltext-baseline.json"
     ]
   },
   "generated_at": "2026-12-12T11:08:39.238493+00:00",

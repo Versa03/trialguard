@@ -49,5 +49,5 @@ PLAN: split=dev trials=6 runs=5 audits=30 oa=3 pdf=3 excluded_no_full_text=9 max
 | NCT01668784 | REGISTRY_UPDATED_AFTER_PUBLICATION | False | False | NEW_SECONDARY=2 | MATCHED_EXACT=5, MISSING_SECONDARY=5, NEW_PRIMARY=1, NEW_SECONDARY=4 |
 | NCT02201940 | REGISTRY_UPDATED_AFTER_PUBLICATION | False | False | MISSING_SECONDARY=3, NEW_SECONDARY=2 | MATCHED_EXACT=3, PRIMARY_DEMOTED=1, METRIC_CHANGED=1, MISSING_SECONDARY=1, NEW_SECONDARY=6 |
 
-wrote C:\Users\ahmab\AppData\Local\Temp\claude\0923c09146a70e7e\d839ab70-e716-4140-a067-4b3fd2f99d4e\scratchpad\dev3\tg.json
+wrote bench/results/dev-fulltext.json
 tg exit 0
