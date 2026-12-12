@@ -4,7 +4,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from trialguard import app as app_module
-from trialguard.app import app
 from trialguard.guard import DailyBudget, RateLimiter
 from trialguard.registry import UnresolvedIdentifier
 

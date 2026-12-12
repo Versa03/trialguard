@@ -394,8 +394,8 @@ main {
 
 #decision-table tbody tr:last-child td { border-bottom: none; }
 
-#decision-table tbody tr { cursor: pointer; }
-#decision-table tbody tr:hover { background: #f4f2ec; }
+#decision-table tbody tr[data-index] { cursor: pointer; }
+#decision-table tbody tr[data-index]:hover { background: #f4f2ec; }
 #decision-table tbody tr.is-open { background: #f0ede4; }
 #decision-table tbody tr.is-major td:first-child { box-shadow: inset 3px 0 0 var(--major); }
 
@@ -517,7 +517,7 @@ main {
 
 /* ---------- benchmark ---------- */
 
-#benchmark-body .card { margin-top: 1rem; }
+#benchmark-body .card { margin-top: 1rem; overflow-x: auto; }
 
 .bench-table {
   width: 100%;

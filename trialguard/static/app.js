@@ -223,8 +223,12 @@ function renderTable(result) {
       </tr>`;
     })
     .join("");
+  state.openRow = -1;
+}
 
-  tbody.addEventListener("click", (e) => {
+// One delegated listener for the lifetime of the page: renderTable replaces the rows, not the tbody.
+function initTable() {
+  $("#decision-table tbody").addEventListener("click", (e) => {
     const tr = e.target.closest("tr[data-index]");
     if (tr) toggleRow(tr, Number(tr.dataset.index));
   });
@@ -434,5 +438,6 @@ document.addEventListener("DOMContentLoaded", () => {
   initTabs();
   initForm();
   initDemos();
+  initTable();
   initExport();
 });
