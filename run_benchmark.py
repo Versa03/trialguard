@@ -38,7 +38,9 @@ COARSE_FROM_FINE = frozenset(
 )
 # The gold labels have no class for "reported only as a baseline characteristic". It is not a reported outcome,
 # so it is scored as it was before the status existed and benchmark numbers stay comparable across commits.
-SCORED_AS = {"BASELINE_CHARACTERISTIC": "MISSING_SECONDARY"}
+# An arm of a measure whose sibling arm is matched is reported (the paper gives one report for all arms), so it is
+# scored as a match, which a coarse COMPare trial then collapses to REPORTED through COARSE_FROM_FINE.
+SCORED_AS = {"BASELINE_CHARACTERISTIC": "MISSING_SECONDARY", "REPORTED_FOR_ALL_ARMS": "MATCHED_EXACT"}
 HOLDOUT_LOCK_NAME = "HOLDOUT_LOCK"
 LOCK_SLOTS = ("trialguard", "baseline")
 MIN_HOLDOUT_N = 12

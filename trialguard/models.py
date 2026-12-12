@@ -113,6 +113,7 @@ class CanonicalOutcome(Frozen):
     is_composite: bool = False
     components: frozenset[str] = frozenset()  # canonical component texts when is_composite
     kind: ReportedKind = "endpoint"  # what the paper presents the reported outcome as
+    time_frame: str = ""  # registered outcomes only: the registry's time frame text, as written
 
 
 class Category(StrEnum):
@@ -128,6 +129,9 @@ class Category(StrEnum):
     REPORTED_NON_ENDPOINT = "REPORTED_NON_ENDPOINT"
     # A registered baseline descriptor (age, height...) that the paper presents only in its baseline table. Never major.
     BASELINE_CHARACTERISTIC = "BASELINE_CHARACTERISTIC"
+    # One of several registered outcomes that differ only by an arm label ("Time-trials (Sham Group)") while a sibling
+    # arm of the same measure is matched: the paper reports the measure once for all arms. Never major.
+    REPORTED_FOR_ALL_ARMS = "REPORTED_FOR_ALL_ARMS"
 
 
 class ScoreTrace(Frozen):
