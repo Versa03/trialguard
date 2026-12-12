@@ -289,3 +289,78 @@ def test_sentence_final_cutoff_is_read():
 )
 def test_these_cutoff_pairs_do_not_veto(a, b):
     assert verdict.threshold_conflict(registered(a)[0], reported(b)) is None
+
+
+@needs_model
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_a_demotion_declared_in_the_methods_survives_a_role_less_results_row(embedder, order):
+    texts = {0: ("fertilization rate", "unspecified"), 1: ("fertilization rate", "secondary")}
+    reps = [reported(texts[k][0], index, texts[k][1]) for index, k in enumerate(order)]
+    decisions = verdict.decide(registered("Fertilization rate"), reps, embedder)
+    assert [d.category for d in decisions] == [Category.PRIMARY_DEMOTED]
+    assert verdict.is_discrepant(decisions)
+
+
+@needs_model
+def test_a_role_less_restatement_of_a_matched_outcome_is_not_new(embedder):
+    reps = [reported("clinical pregnancy rate", 0, "secondary"), reported("clinical pregnancy rate", 1)]
+    decisions = verdict.decide(registered("Clinical pregnancy rate", "secondary"), reps, embedder)
+    assert categories(decisions) == [("S1", 0, Category.MATCHED_EXACT)]
+    assert decisions[0].absorbed == (1,)
+
+
+@needs_model
+def test_a_restatement_with_a_conflicting_declared_role_stays_visible(embedder):
+    reps = [reported("fertilization rate", 0), reported("fertilization rate", 1, "secondary"),
+            reported("fertilization rate", 2, "primary")]
+    decisions = verdict.decide(registered("Fertilization rate"), reps, embedder)
+    assert categories(decisions) == [("P1", 2, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
+    assert decisions[0].absorbed == (0,)
+
+
+@needs_model
+def test_conflicting_declared_roles_surface_even_when_the_role_less_copy_wins(embedder):
+    reps = [reported("fertilization rate", 0, "unspecified", "12 weeks"), reported("fertilization rate", 1, "primary"),
+            reported("fertilization rate", 2, "secondary")]
+    decisions = verdict.decide(registered("Fertilization rate", "secondary", "12 weeks"), reps, embedder)
+    assert verdict.is_discrepant(decisions)
+    assert (None, 1, Category.NEW_PRIMARY) in categories(decisions)
+
+
+@needs_model
+def test_an_opposite_cutoff_is_not_a_restatement(embedder):
+    reps = [reported("proportion of patients with HbA1c < 7%", 0),
+            reported("proportion of patients with HbA1c >= 7%", 1, "secondary")]
+    decisions = verdict.decide(registered("Proportion of patients with HbA1c < 7%"), reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
+
+
+@needs_model
+def test_an_ambiguous_restatement_does_not_depend_on_registry_order(embedder):
+    p1, s1 = registered("HbA1c", "primary", "12 weeks", "P1"), registered("HbA1c", "secondary", "52 weeks", "S1")
+    reps = [reported("HbA1c", 0, "unspecified", "12 weeks"), reported("HbA1c", 1, "unspecified", "52 weeks"),
+            reported("HbA1c", 2, "secondary")]
+    forward, backward = verdict.decide(p1 + s1, reps, embedder), verdict.decide(s1 + p1, reps, embedder)
+    assert sorted(categories(forward), key=str) == sorted(categories(backward), key=str)
+    assert not verdict.is_discrepant(forward)
+
+
+@needs_model
+def test_a_report_at_an_unregistered_timepoint_is_not_folded_into_a_timeless_match(embedder):
+    reps = [reported("HbA1c", 0, "primary"), reported("HbA1c", 1, "unspecified", "26 weeks")]
+    decisions = verdict.decide(registered("HbA1c", "primary", "12 weeks"), reps, embedder)
+    assert (None, 1, Category.NEW_SECONDARY) in categories(decisions)
+
+
+@needs_model
+def test_a_copy_whose_metric_contradicts_the_registry_keeps_its_new_primary(embedder):
+    reps = [reported("stroke", 0, "primary"), reported("stroke", 1, "primary", metric="time to event")]
+    decisions = verdict.decide(registered("Proportion of patients with stroke"), reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.NEW_PRIMARY)]
+
+
+@needs_model
+def test_a_copy_whose_metric_contradicts_the_registry_does_not_lend_its_role(embedder):
+    reps = [reported("stroke", 0), reported("time to first stroke", 1, "secondary", metric="time to event")]
+    decisions = verdict.decide(registered("Proportion of patients with stroke"), reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
