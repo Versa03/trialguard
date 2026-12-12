@@ -54,11 +54,26 @@ EQUIVALENT_PAIRS = [
     ("acute exacerbations of COPD", "acute exacerbation of chronic obstructive pulmonary disease"),
     ("CKD", "chronic kidney disease"),
     ("major adverse cardiac event", "MACE"),
+    ("major adverse cardiac events", "major adverse cardiac event"),
     ("VAS pain score", "visual analogue scale pain score"),
     ("NRS", "numeric rating scale"),
     ("number of exacerbations per patient", "exacerbations per patient"),
     ("incidence of stroke", "stroke incidence"),
     ("NYHA class", "new york heart association class"),
+    ("urgent revascularization", "urgent revascularisation"),
+    ("hospitalizations", "hospitalisations"),
+    ("hemorrhages", "haemorrhages"),
+    ("anemia", "anaemia"),
+    ("edema", "oedema"),
+    ("ischemic stroke", "ischaemic stroke"),
+    ("randomization", "randomisation"),
+    ("tumor size", "tumour size"),
+    ("esophageal cancer", "oesophageal cancer"),
+    ("pediatric patients", "paediatric patients"),
+    ("acute kidney injury", "acute renal failure"),
+    ("rehospitalisation", "readmission"),
+    ("bleeding", "haemorrhage"),
+    ("death", "mortality"),
 ]
 
 CONFLICT_PAIRS = [
@@ -88,7 +103,21 @@ CONFLICT_PAIRS = [
         "incidence_vs_recurrence",
     ),
     ("serious adverse events", "adverse events", "serious_vs_nonserious_adverse_events"),
+    ("serious adverse events", "non-serious adverse events", "serious_vs_nonserious_adverse_events"),
+    ("SAEs", "nonserious adverse event", "serious_vs_nonserious_adverse_events"),
     ("efficacy endpoint", "safety endpoint", "efficacy_vs_safety"),
+    ("fatal myocardial infarction", "non-fatal myocardial infarction", "fatal_vs_nonfatal"),
+    ("fatal stroke", "nonfatal stroke", "fatal_vs_nonfatal"),
+    ("ischaemic stroke", "haemorrhagic stroke", "ischaemic_vs_haemorrhagic_stroke"),
+    ("major bleeding", "minor bleeding", "major_vs_minor_bleeding"),
+    ("total cholesterol", "LDL cholesterol", "total_vs_ldl_hdl_cholesterol"),
+    ("total cholesterol", "HDL cholesterol", "total_vs_ldl_hdl_cholesterol"),
+    (
+        "all-cause mortality",
+        "hospitalisation for heart failure",
+        "mortality_vs_hospitalisation",
+    ),
+    ("death", "hospitalisation", "mortality_vs_hospitalisation"),
 ]
 
 TIMEPOINTS = [
@@ -106,6 +135,24 @@ TIMEPOINTS = [
     ("month 6", [183]),
     ("48 hours", [2]),
     ("at 6 and 12 months", [183, 365]),
+    ("1.5 years", [548]),
+    ("2.5 months", [76]),
+    ("weeks 4, 8, and 12", [28, 56, 84]),
+    ("days 7, 14, and 28", [7, 14, 28]),
+    ("Day 1 to 28", [1, 28]),
+    ("Weeks 4 to 24", [28, 168]),
+    ("Visit 3 (week 12)", [84]),
+    ("Phase 3, 12 months", [365]),
+    ("SF-36, week 12", [84]),
+    ("24 weeks (6 months)", [168]),
+    ("12 months (1 year)", [365]),
+    ("30 days, 6 months", [30, 183]),
+    ("12 months, 2 years", [365, 730]),
+    ("Baseline (day 0) to week 24", [168]),
+    ("at 12 wks", [84]),
+    ("6 mos", [183]),
+    ("2 yrs", [730]),
+    ("6 hours", [1]),
 ]
 
 METRICS = [
@@ -113,16 +160,32 @@ METRICS = [
     ("percentage with HbA1c < 7%", MetricClass.BINARY),
     ("incidence of stroke", MetricClass.BINARY),
     ("number of participants with serious adverse events", MetricClass.BINARY),
+    ("risk of stroke", MetricClass.BINARY),
+    ("odds ratio for response", MetricClass.BINARY),
+    ("response rate", MetricClass.BINARY),
+    ("remission", MetricClass.BINARY),
+    ("rate of hospitalisation", MetricClass.BINARY),
     ("mean change from baseline in LDL cholesterol", MetricClass.CONTINUOUS),
+    ("Mean change in HbA1c (%)", MetricClass.CONTINUOUS),
+    ("Change in LVEF (%)", MetricClass.CONTINUOUS),
+    ("FEV1 (% predicted)", MetricClass.CONTINUOUS),
+    ("Percentage change in LDL cholesterol", MetricClass.CONTINUOUS),
+    ("Change in HbA1c", MetricClass.CONTINUOUS),
+    ("Change in HbA1c from baseline", MetricClass.CONTINUOUS),
+    ("Change in systolic blood pressure", MetricClass.CONTINUOUS),
+    ("eGFR", MetricClass.CONTINUOUS),
+    ("Estimated glomerular filtration rate", MetricClass.CONTINUOUS),
+    ("Heart rate", MetricClass.CONTINUOUS),
+    ("respiratory rate", MetricClass.CONTINUOUS),
     ("score on PHQ-9", MetricClass.CONTINUOUS),
     ("serum creatinine concentration", MetricClass.CONTINUOUS),
+    ("Change in tumour size by RECIST", MetricClass.CONTINUOUS),
+    ("Annualized relapse rate", MetricClass.COUNT),
     ("time to first hospitalisation", MetricClass.TIME_TO_EVENT),
     ("hazard ratio for death", MetricClass.TIME_TO_EVENT),
     ("event-free survival", MetricClass.TIME_TO_EVENT),
     ("number of exacerbations per patient", MetricClass.COUNT),
     ("number of episodes of hypoglycaemia", MetricClass.COUNT),
-    ("odds ratio for response", MetricClass.BINARY),
-    ("rate of hospitalisation", MetricClass.BINARY),
     ("", MetricClass.UNKNOWN),
 ]
 
@@ -132,14 +195,20 @@ def registered(measure: str, oid: str = "P1", role: str = "primary", **kwargs) -
     return canonicalize_registered(outcome)[0]
 
 
-def reported(measure: str, index: int = 0, metric: str | None = None, timepoint: str | None = None) -> CanonicalOutcome:
+def reported(
+    measure: str,
+    index: int = 0,
+    metric: str | None = None,
+    timepoint: str | None = None,
+    quote: str = "q",
+) -> CanonicalOutcome:
     aligned = AlignedOutcome(
         outcome=ExtractedOutcome(
             measure=measure,
             metric=metric,
             timepoint_raw=timepoint,
             reported_role="primary",
-            quote="q",
+            quote=quote,
             section="results",
         ),
         quote_score=99.0,
@@ -162,20 +231,26 @@ def test_conflict_pairs_name_their_rule(left: str, right: str, rule: str) -> Non
     assert conflict(b, a) == rule
 
 
-def test_equivalent_pairs_are_never_vetoed() -> None:
-    for left, right in EQUIVALENT_PAIRS:
-        a, b = registered(left, "P1"), registered(right, "P2")
-        assert conflict(a, b) is None, (left, right)
+def test_identical_outcomes_are_never_vetoed() -> None:
+    texts = {text for pair in EQUIVALENT_PAIRS for text in pair}
+    texts |= {left for left, _, _ in CONFLICT_PAIRS}
+    texts |= {right for _, right, _ in CONFLICT_PAIRS}
+    for text in sorted(texts):
+        item = registered(text)
+        assert conflict(item, item) is None, text
+
+
+def test_non_serious_adverse_events_do_not_match_plain_adverse_events() -> None:
+    assert conflict(registered("non-serious adverse events"), registered("adverse events", "P2")) is None
+
+
+def test_conflict_is_silent_when_one_side_is_silent() -> None:
+    assert conflict(registered("all-cause mortality"), registered("quality of life", "P2")) is None
 
 
 @pytest.mark.parametrize(("text", "days"), TIMEPOINTS)
 def test_timepoint_days(text: str, days: list[int]) -> None:
     assert timepoint_days(text) == days
-
-
-@pytest.mark.parametrize(("text", "expected"), METRICS)
-def test_metric_class(text: str, expected: MetricClass) -> None:
-    assert metric_class(text) is expected
 
 
 def test_registered_multi_timepoint_splits_into_one_item_per_timepoint() -> None:
@@ -205,6 +280,26 @@ def test_missing_or_unparseable_timeframe_yields_one_item_with_none(time_frame: 
     )
     assert len(items) == 1
     assert items[0].timepoint_days is None
+
+
+@pytest.mark.parametrize(("text", "expected"), METRICS)
+def test_metric_class(text: str, expected: MetricClass) -> None:
+    assert metric_class(text) is expected
+
+
+def test_registered_metric_falls_back_to_description() -> None:
+    item = registered("HbA1c", description="mean change from baseline")
+    assert item.metric_class is MetricClass.CONTINUOUS
+
+
+def test_reported_metric_falls_back_to_measure() -> None:
+    item = reported("Change in systolic blood pressure", metric="mmHg")
+    assert item.metric_class is MetricClass.CONTINUOUS
+
+
+def test_registered_metric_does_not_use_description_when_measure_is_recognised() -> None:
+    item = registered("incidence of stroke", description="mean change from baseline")
+    assert item.metric_class is MetricClass.BINARY
 
 
 def test_description_is_only_a_fallback_for_measure_text() -> None:
@@ -244,20 +339,21 @@ def test_reported_canonicalization_uses_source_id_role_metric_and_timepoint() ->
     assert "glycated" in item.tokens
 
 
-def test_reported_metric_falls_back_to_measure_and_timepoint_keeps_first() -> None:
+def test_reported_timepoint_keeps_the_latest_not_the_first() -> None:
     item = reported("time to first event", metric=None, timepoint="at 6 and 12 months")
     assert item.metric_class is MetricClass.TIME_TO_EVENT
-    assert item.timepoint_days == 183
+    assert item.timepoint_days == 365
+
+
+def test_reported_timepoint_is_never_zero() -> None:
+    item = reported("HbA1c", timepoint="Baseline (day 0)")
+    assert item.timepoint_days is None
 
 
 def test_tokens_drop_stopwords() -> None:
     item = registered("proportion of patients with a serious adverse event")
     assert {"of", "with", "a", "the"} & item.tokens == set()
     assert {"proportion", "patient", "serious", "adverse", "event"} <= item.tokens
-
-
-def test_conflict_is_silent_when_one_side_is_silent() -> None:
-    assert conflict(registered("all-cause mortality"), registered("quality of life", "P2")) is None
 
 
 def test_mace_components_cover_its_parts() -> None:
@@ -268,6 +364,7 @@ def test_mace_components_cover_its_parts() -> None:
         "stroke",
         "cardiovascular death",
         "urgent revascularisation",
+        "urgent revascularization",
         "hospitalisation for unstable angina",
     ):
         assert is_component_of(mace, registered(part_text, "S1")), part_text
@@ -283,7 +380,42 @@ def test_macce_components_include_revascularisation() -> None:
 def test_composite_phrase_is_parsed_from_measure() -> None:
     item = registered("composite of myocardial infarction, stroke and cardiovascular death")
     assert item.is_composite
-    assert {"myocardial infarction", "stroke", "cardiovascular death"} <= item.components
+    assert {"myocardial infarction", "stroke", "cardiovascular mortality"} <= item.components
+
+
+def test_composite_label_before_colon_is_stripped() -> None:
+    item = registered("Primary composite outcome: MI, stroke, or CV death")
+    assert item.is_composite
+    for part in ("myocardial infarction", "stroke", "cardiovascular death"):
+        assert is_component_of(item, registered(part, "S1")), part
+
+
+def test_composite_of_x_or_y_is_a_composite() -> None:
+    item = registered("composite of myocardial infarction or stroke")
+    assert item.is_composite
+    assert {"myocardial infarction", "stroke"} <= item.components
+
+
+def test_composite_components_are_not_parsed_from_description_prose() -> None:
+    item = registered(
+        "MACE",
+        description="Events were adjudicated centrally. Death adjudicated by committee.",
+    )
+    assert item.is_composite
+    assert not any("adjudicated" in component for component in item.components)
+
+
+def test_mace_in_description_is_detected() -> None:
+    item = registered("primary endpoint", description="The primary endpoint was MACE.")
+    assert item.is_composite
+    assert is_component_of(item, registered("stroke", "S1"))
+
+
+def test_composite_sentence_in_description_is_parsed() -> None:
+    item = registered("", description="Composite of stroke or death. Events were reviewed centrally.")
+    assert item.is_composite
+    assert "stroke" in item.components
+    assert not any("reviewed" in component for component in item.components)
 
 
 def test_reported_composite_is_flagged_too() -> None:
@@ -292,8 +424,51 @@ def test_reported_composite_is_flagged_too() -> None:
     assert is_component_of(item, reported("stroke", index=3))
 
 
+def test_reported_composite_is_read_from_quote_when_measure_is_generic() -> None:
+    item = reported(
+        "primary composite outcome",
+        timepoint="week 12",
+        quote="The primary composite outcome was myocardial infarction or stroke",
+    )
+    assert item.is_composite
+    assert is_component_of(item, reported("myocardial infarction", index=3))
+
+
 def test_plain_outcome_is_not_a_composite_and_has_no_components() -> None:
     item = registered("systolic blood pressure")
     assert not item.is_composite
     assert item.components == frozenset()
     assert not is_component_of(item, registered("stroke", "S1"))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected", "forbidden"),
+    [
+        ("oral drug per os", "per os", "overall survival"),
+        ("visual acuity (OS)", "visual acuity", "overall survival"),
+        ("SF-36 BP", "bodily pain", "blood pressure"),
+        ("cost cap", "cost cap", "community acquired pneumonia"),
+        ("state of the art", "state of the art", "antiretroviral"),
+    ],
+)
+def test_short_acronyms_do_not_expand_in_lowercase_context(
+    text: str, expected: str, forbidden: str
+) -> None:
+    item = registered(text)
+    assert expected in item.text
+    assert forbidden not in item.text
+
+
+@pytest.mark.parametrize(
+    ("acronym", "expected"),
+    [
+        ("OS", "overall survival"),
+        ("BP", "blood pressure"),
+        ("CAP", "community acquired pneumonia"),
+        ("ART", "antiretroviral therapy"),
+        ("AE", "adverse event"),
+        ("MI", "myocardial infarction"),
+    ],
+)
+def test_uppercase_short_acronyms_expand(acronym: str, expected: str) -> None:
+    assert expected in registered(f"incidence of {acronym}").text

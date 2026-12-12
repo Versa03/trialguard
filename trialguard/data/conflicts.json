@@ -37,13 +37,38 @@
     },
     {
       "name": "serious_vs_nonserious_adverse_events",
-      "a": ["serious adverse event", "serious adverse reaction", "sae"],
+      "a": ["serious adverse event", "serious adverse reaction"],
       "b": ["adverse event", "adverse reaction", "side effect", "nonserious adverse event"]
     },
     {
       "name": "efficacy_vs_safety",
       "a": ["efficacy", "effectiveness", "treatment response"],
       "b": ["safety", "tolerability", "toxicity", "adverse event"]
+    },
+    {
+      "name": "fatal_vs_nonfatal",
+      "a": ["fatal", "fatality"],
+      "b": ["nonfatal"]
+    },
+    {
+      "name": "ischaemic_vs_haemorrhagic_stroke",
+      "a": ["ischaemic"],
+      "b": ["haemorrhagic"]
+    },
+    {
+      "name": "major_vs_minor_bleeding",
+      "a": ["major bleeding", "major haemorrhage"],
+      "b": ["minor bleeding", "minor haemorrhage"]
+    },
+    {
+      "name": "total_vs_ldl_hdl_cholesterol",
+      "a": ["total cholesterol"],
+      "b": ["ldl cholesterol", "hdl cholesterol"]
+    },
+    {
+      "name": "mortality_vs_hospitalisation",
+      "a": ["mortality", "death"],
+      "b": ["hospitalisation", "admission", "readmission"]
     }
   ]
 }

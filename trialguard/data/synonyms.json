@@ -7,7 +7,6 @@
     "cvd": "cardiovascular disease",
     "cad": "coronary artery disease",
     "chd": "coronary artery disease",
-    "mi": "myocardial infarction",
     "ami": "acute myocardial infarction",
     "stemi": "st elevation myocardial infarction",
     "nstemi": "non st elevation myocardial infarction",
@@ -20,7 +19,6 @@
     "htn": "hypertension",
     "sbp": "systolic blood pressure",
     "dbp": "diastolic blood pressure",
-    "bp": "blood pressure",
     "pci": "percutaneous coronary intervention",
     "cabg": "coronary artery bypass grafting",
     "acs": "acute coronary syndrome",
@@ -51,7 +49,6 @@
     "dpp 4": "dipeptidyl peptidase 4",
     "bmi": "body mass index",
     "pfs": "progression free survival",
-    "os": "overall survival",
     "dfs": "disease free survival",
     "rfs": "recurrence free survival",
     "efs": "event free survival",
@@ -116,7 +113,6 @@
     "gfr": "glomerular filtration rate",
     "uacr": "urine albumin to creatinine ratio",
     "uti": "urinary tract infection",
-    "cap": "community acquired pneumonia",
     "hap": "hospital acquired pneumonia",
     "vap": "ventilator associated pneumonia",
     "mrsa": "methicillin resistant staphylococcus aureus",
@@ -128,8 +124,6 @@
     "sars cov 2": "severe acute respiratory syndrome coronavirus 2",
     "c diff": "clostridium difficile infection",
     "pcr": "polymerase chain reaction",
-    "art": "antiretroviral therapy",
-    "ae": "adverse event",
     "aes": "adverse event",
     "sae": "serious adverse event",
     "saes": "serious adverse event",
@@ -137,6 +131,50 @@
     "itt": "intention to treat",
     "nsaid": "non steroidal anti inflammatory drug",
     "ppi": "proton pump inhibitor"
+  },
+  "ambiguous_acronyms": {
+    "OS": {
+      "expand": "overall survival",
+      "contexts": {
+        "per": "os",
+        "visual acuity": "eye",
+        "ocular": "eye",
+        "eye": "eye"
+      }
+    },
+    "BP": {
+      "expand": "blood pressure",
+      "contexts": {
+        "sf 36": "bodily pain",
+        "sf-36": "bodily pain"
+      }
+    },
+    "CAP": {
+      "expand": "community acquired pneumonia",
+      "contexts": {
+        "market": "cap",
+        "shares": "cap",
+        "cost": "cap"
+      }
+    },
+    "ART": {
+      "expand": "antiretroviral therapy",
+      "contexts": {
+        "the state of the": "art",
+        "state of the": "art",
+        "assisted reproductive": "art"
+      }
+    },
+    "AE": {
+      "expand": "adverse event",
+      "contexts": {
+        "per": "ae"
+      }
+    },
+    "MI": {
+      "expand": "myocardial infarction",
+      "contexts": {}
+    }
   },
   "spellings": {
     "hemoglobin": "haemoglobin",
@@ -147,7 +185,11 @@
     "ischemic": "ischaemic",
     "edema": "oedema",
     "tumor": "tumour",
-    "tumors": "tumours",
+    "revascularization": "revascularisation",
+    "rehospitalization": "rehospitalisation",
+    "annualized": "annualised",
+    "esophageal": "oesophageal",
+    "pediatric": "paediatric",
     "behavior": "behaviour",
     "behavioral": "behavioural",
     "randomized": "randomised",
@@ -157,7 +199,6 @@
     "glycemic": "glycaemic",
     "hypoglycemia": "hypoglycaemia",
     "hyperglycemia": "hyperglycaemia",
-    "pediatric": "paediatric",
     "diarrhea": "diarrhoea",
     "dyspnea": "dyspnoea",
     "fiber": "fibre",
@@ -168,7 +209,6 @@
     "labor": "labour",
     "program": "programme",
     "etiology": "aetiology",
-    "esophageal": "oesophageal",
     "orthopedic": "orthopaedic",
     "leukemia": "leukaemia",
     "analyzed": "analysed",
@@ -194,8 +234,13 @@
     "cancer specific mortality": "cancer mortality",
     "cancer specific death": "cancer mortality",
     "death from cancer": "cancer mortality",
-    "glycosylated hemoglobin": "glycated haemoglobin",
     "glycosylated haemoglobin": "glycated haemoglobin",
+    "death": "mortality",
+    "bleeding": "haemorrhage",
+    "rehospitalisation": "readmission",
+    "renal failure": "kidney injury",
+    "non fatal": "nonfatal",
+    "non serious": "nonserious",
     "post prandial glucose": "postprandial glucose",
     "post load glucose": "postprandial glucose",
     "2 hour glucose": "postprandial glucose",
@@ -206,11 +251,9 @@
     "percentage of patients with": "proportion of patients with",
     "proportion of participants with": "proportion of patients with",
     "proportion of subjects with": "proportion of patients with",
-    "hf hospitalisation": "hospitalisation for heart failure",
     "heart failure hospitalisation": "hospitalisation for heart failure",
     "hospitalisation due to heart failure": "hospitalisation for heart failure",
-    "hospitalisation for worsening heart failure": "hospitalisation for heart failure",
-    "nonserious adverse event": "non serious adverse event"
+    "hospitalisation for worsening heart failure": "hospitalisation for heart failure"
   },
   "stopwords": [
     "a", "an", "the", "of", "in", "on", "at", "to", "for", "and", "or",
