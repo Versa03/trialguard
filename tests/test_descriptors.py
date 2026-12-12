@@ -11,8 +11,8 @@ from trialguard.models import (
 TIME_FRAME = "through study completion, an average of 4 months"
 
 
-def sec(measure, time_frame="", role="secondary", sid="S1"):
-    return RegisteredOutcome(id=sid, role=role, measure=measure, time_frame=time_frame)
+def sec(measure, time_frame="", role="secondary", sid="S1", description=""):
+    return RegisteredOutcome(id=sid, role=role, measure=measure, time_frame=time_frame, description=description)
 
 
 def paper(*tables, source="oa_xml", sections=()):
@@ -269,3 +269,305 @@ def test_audit_reports_a_baseline_descriptor_as_such_and_flags_a_real_missing_ou
         "S3": Category.MISSING_SECONDARY,
     }
     assert not result.discrepant
+
+
+def test_uniform_boilerplate_registry_excuses_baseline_table_rows_but_keeps_absent_missing():
+    table = (
+        "Table 1 Baseline characteristics\n\n"
+        "| Variable | Mean (SD) |\n"
+        "| Age (years) | 31.4 (5.1) |\n"
+        "| Weight (kg) | 70.2 (9.6) |\n"
+        "| Height (cm) | 171.3 (8.8) |\n"
+        "| Daily exercise (hours) | 2.5 (0.6) |\n"
+        "| Gender (male/female) | 12 / 10 |\n"
+        "| Personal mark 50 m | 29.4 (1.7) |"
+    )
+    outcomes = [
+        sec("Primary endurance test", TIME_FRAME, role="primary", sid="P1"),
+        sec("Age", TIME_FRAME, sid="S1"),
+        sec("Sex", TIME_FRAME, sid="S2"),
+        sec("Weight.", TIME_FRAME, sid="S3"),
+        sec("Height.", TIME_FRAME, sid="S4"),
+        sec("Daily exercise time.", TIME_FRAME, sid="S5"),
+        sec("Comorbidity", TIME_FRAME, sid="S6"),
+        sec("Personal mark 50 mts.", TIME_FRAME, sid="S7"),
+    ]
+    assert descriptors.reported_as_baseline(outcomes, paper(table)) == {"S1", "S2", "S3", "S4", "S5", "S7"}
+
+
+def test_weight_loss_trial_with_informative_time_frames_keeps_weight_missing():
+    outcomes_diff = [
+        sec("Weight loss", "12 weeks", role="primary", sid="P1"),
+        sec("Weight.", TIME_FRAME, sid="S1"),
+        sec("Age", TIME_FRAME, sid="S2"),
+    ]
+    assert descriptors.reported_as_baseline(outcomes_diff, paper(BASELINE_TABLE)) == {"S2"}
+
+    outcomes_same_followup = [
+        sec("Weight loss", "12 weeks", role="primary", sid="P1"),
+        sec("Weight.", "12 weeks", sid="S1"),
+        sec("Age", "12 weeks", sid="S2"),
+    ]
+    assert descriptors.reported_as_baseline(outcomes_same_followup, paper(BASELINE_TABLE)) == {"S2"}
+
+
+def test_row_label_normalization_covers_male_female_and_time_units():
+    table = (
+        "Table 1 Participant characteristics\n\n"
+        "| Variable | Summary |\n"
+        "| Male / Female | 14 / 11 |\n"
+        "| Sleep (min) | 420 (45) |\n"
+        "| Distance 100 m | 62.5 (3.1) |"
+    )
+    outcomes = [
+        sec("Endurance", TIME_FRAME, role="primary", sid="P1"),
+        sec("Sex", TIME_FRAME, sid="S1"),
+        sec("Sleep duration", TIME_FRAME, sid="S2"),
+        sec("Distance 100 mts.", TIME_FRAME, sid="S3"),
+    ]
+    assert descriptors.reported_as_baseline(outcomes, paper(table)) == {"S1", "S2", "S3"}
+
+
+def test_categorical_block_rows_never_excuse_a_measure_named_elsewhere():
+    table = (
+        "Table 1 Demographic characteristics\n\n"
+        "| Variable | Value |\n"
+        "| Age (years) | 31.4 |\n"
+        "| Preferred modality |  |\n"
+        "| Cycling | 40% |\n"
+        "| Running | 35% |\n"
+        "| Swimming | 25% |\n"
+        "| Tumor stage |  |\n"
+        "| Primary | 50% |\n"
+        "| Secondary | 50% |"
+    )
+    outcomes = [
+        sec("Primary endpoint", TIME_FRAME, role="primary", sid="P1"),
+        sec("Preferred exercise", TIME_FRAME, sid="S1", description="Choose cycling, running, or swimming."),
+        sec("Comorbidity", TIME_FRAME, sid="S2", description="Presence of primary or secondary conditions."),
+    ]
+    assert descriptors.reported_as_baseline(outcomes, paper(table)) == set()
+
+
+def test_uninformative_time_frames_still_respect_primary_effect_and_results_table_guards():
+    table = (
+        "Table 1 Baseline characteristics\n\n"
+        "| Variable | Value |\n"
+        "| Age (years) | 31.4 |\n"
+        "| Weight (kg) | 70.2 |\n"
+        "| Daily exercise (hours) | 2.5 |"
+    )
+    outcomes = [
+        sec("Age", TIME_FRAME, role="primary", sid="P1"),
+        sec("Change in daily exercise time", TIME_FRAME, sid="S1"),
+        sec("Body weight (loss)", TIME_FRAME, sid="S2"),
+        sec("Weight", TIME_FRAME, sid="S3"),
+    ]
+    assert descriptors.reported_as_baseline(outcomes, paper(table, RESULTS_TABLE)) == {"S3"}
+    assert descriptors.reported_as_baseline(outcomes, paper(RESULTS_TABLE)) == set()
+
+
+def test_uninformative_time_frames_do_not_excuse_non_descriptor_from_prose_only():
+    section = PaperSection(
+        name="results",
+        text="Baseline characteristics.\n\nHemoglobin was 13.8 g/dL and daily exercise was 2.5 hours.",
+    )
+    outcomes = [
+        sec("Endurance", TIME_FRAME, role="primary", sid="P1"),
+        sec("Hemoglobin", TIME_FRAME, sid="S1"),
+        sec("Daily exercise time", TIME_FRAME, sid="S2"),
+        sec("Age", TIME_FRAME, sid="S3"),
+    ]
+    assert descriptors.reported_as_baseline(outcomes, paper(sections=[section])) == set()
+
+
+def test_demographic_prose_never_excuses_sex_or_weight():
+    sec_good = PaperSection(
+        name="results",
+        text=(
+            "3. Results.\n\n"
+            "Out of 22 participants, 12 were male and 10 female; remaining demographic characteristics are in Table 1.\n\n"
+            "Weight was 70 kg at baseline."
+        ),
+    )
+    sec_dropout = PaperSection(
+        name="results",
+        text="3. Results.\n\nDemographic characteristics of dropouts: 12 were male and 10 female.",
+    )
+    sec_adverse = PaperSection(
+        name="results",
+        text="3. Results.\n\nAdverse events occurred in 3 men and 2 women.",
+    )
+    outcomes = [
+        sec("Endurance", TIME_FRAME, role="primary", sid="P1"),
+        sec("Sex", TIME_FRAME, sid="S1"),
+        sec("Weight", TIME_FRAME, sid="S2"),
+    ]
+    assert descriptors.reported_as_baseline(outcomes, paper(sections=[sec_good])) == set()
+    assert descriptors.reported_as_baseline(outcomes, paper(sections=[sec_dropout])) == set()
+    assert descriptors.reported_as_baseline(outcomes, paper(sections=[sec_adverse])) == set()
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "Table 2 Characteristics of participants at 1 year\n\n| Variable | Value |\n| Weight (kg) | 70.2 |",
+        "Table 1 Baseline characteristics\n\n| Variable | Baseline | Day 28 |\n| Weight (kg) | 70.2 | 68.5 |",
+        "Table 1 Baseline characteristics\n\n| Variable | Baseline | Year 1 |\n| Weight (kg) | 70.2 | 68.5 |",
+        "Table 1 Baseline characteristics\n\n| Variable | Baseline | Week 12 |\n| Weight (kg) | 70.2 | 68.5 |",
+        "Table 1 Baseline characteristics\n\n| Variable | Value |\n| Weight loss (kg) | 3.0 |",
+        "Table 1 Baseline characteristics\n\n| Weight | Group A | Group B |\n| Under 70 kg | 5 | 6 |",
+        "Table 2 Adverse events in the study population\n\n| Variable | Count |\n| Weight | 2 |",
+    ],
+)
+def test_adversarial_tables_stay_rejected_even_with_uninformative_time_frames(table):
+    outcomes = [
+        sec("Primary outcome", TIME_FRAME, role="primary", sid="P1"),
+        sec("Weight", TIME_FRAME, sid="S1"),
+    ]
+    assert descriptors.reported_as_baseline(outcomes, paper(table)) == set()
+
+
+def test_categorical_blocks_never_excuse_measures_named_by_their_categories():
+    cancer_table = (
+        "Table 1 Baseline characteristics\n\n"
+        "| Variable | Value |\n"
+        "| Cancer type |  |\n"
+        "| Breast | 40% |\n"
+        "| Lung | 35% |\n"
+        "| Colon | 25% |"
+    )
+    assert (
+        descriptors.reported_as_baseline(
+            [
+                sec("Primary", TIME_FRAME, role="primary", sid="P1"),
+                sec("Quality of life", TIME_FRAME, sid="S1", description="Assessed in breast, lung, or colon cancer."),
+                sec("Pain type", TIME_FRAME, sid="S2", description="Pain in breast, lung, or colon."),
+            ],
+            paper(cancer_table),
+        )
+        == set()
+    )
+
+    modality_table = (
+        "Table 1 Baseline characteristics\n\n"
+        "| Variable | Value |\n"
+        "| Preferred modality |  |\n"
+        "| Cycling | 40% |\n"
+        "| Running | 35% |\n"
+        "| Swimming | 25% |\n"
+        "| Age (years) | 31.4 |\n"
+        "| Weight (kg) | 70.2 |\n"
+        "| Height (cm) | 171.3 |\n"
+        "| BMI | 24.0 |"
+    )
+    assert (
+        descriptors.reported_as_baseline(
+            [
+                sec("Primary", TIME_FRAME, role="primary", sid="P1"),
+                sec("VO2 max", TIME_FRAME, sid="S1", description="Measured in cycling, running, and swimming athletes."),
+                sec("Preferred exercise", TIME_FRAME, sid="S2", description="Choose cycling, running, or swimming."),
+            ],
+            paper(modality_table),
+        )
+        == set()
+    )
+
+    bleed_table = (
+        "Table 1 Baseline characteristics\n\n"
+        "| Variable | Count |\n"
+        "| Sex |  |\n"
+        "|   Male | 12 |\n"
+        "|   Female | 10 |\n"
+        "| Diabetes | 5 |\n"
+        "| Hypertension | 4 |"
+    )
+    unindented_bleed_table = bleed_table.replace("|   ", "| ")
+    for t in (bleed_table, unindented_bleed_table):
+        assert (
+            descriptors.reported_as_baseline(
+                [
+                    sec("Primary", TIME_FRAME, role="primary", sid="P1"),
+                    sec("Comorbidity", TIME_FRAME, sid="S1", description="History of diabetes or hypertension."),
+                ],
+                paper(t),
+            )
+            == set()
+        )
+
+
+@pytest.mark.parametrize(
+    "measure, text",
+    [
+        ("Sex", "3. Results.\n\nPatient data showed 50% of men and 40% of women responded favorably."),
+        ("Age", "3. Results.\n\nIn demographic data, age >= 65 achieved 60% remission."),
+        ("Sex", "3. Results.\n\nAmong patient characteristics, 12 men and 10 women were hospitalized."),
+        ("Sex", "3. Results.\n\nOf the 40 women and 30 men enrolled, 12 discontinued."),
+        ("Age", "3. Results.\n\nMean age was 62 years among patients who discontinued."),
+        ("Sex", "3. Results.\n\nOut of the six subjects, 50% were men and the other 50% women."),
+    ],
+)
+def test_results_and_event_prose_do_not_excuse_sex_or_age(measure, text):
+    outcomes = [sec("Primary", TIME_FRAME, role="primary", sid="P1"), sec(measure, TIME_FRAME, sid="S1")]
+    assert descriptors.reported_as_baseline(outcomes, paper(sections=[PaperSection(name="results", text=text)])) == set()
+
+
+def test_demographic_composition_prose_does_not_excuse_sex_or_age():
+    section = PaperSection(
+        name="results",
+        text=(
+            "3. Results.\n\n"
+            "Demographic characteristics: 12 men and 10 women were enrolled, and mean age was 31.4 years."
+        ),
+    )
+    outcomes = [
+        sec("Primary", TIME_FRAME, role="primary", sid="P1"),
+        sec("Sex", TIME_FRAME, sid="S1"),
+        sec("Age", TIME_FRAME, sid="S2"),
+    ]
+    assert descriptors.reported_as_baseline(outcomes, paper(sections=[section])) == set()
+
+
+def test_min_max_does_not_collide_with_minutes():
+    table = (
+        "Table 1 Baseline characteristics\n\n"
+        "| Variable | Value |\n"
+        "| Pain (min-max) | 2-8 |\n"
+        "| Fatigue (min, max) | 1-9 |\n"
+        "| Sleep (min) | 420 |"
+    )
+    outcomes = [
+        sec("Primary", TIME_FRAME, role="primary", sid="P1"),
+        sec("Pain duration", TIME_FRAME, sid="S1"),
+        sec("Fatigue duration", TIME_FRAME, sid="S2"),
+        sec("Sleep duration", TIME_FRAME, sid="S3"),
+    ]
+    assert descriptors.reported_as_baseline(outcomes, paper(table)) == {"S3"}
+
+
+@pytest.mark.parametrize(
+    "row, measure",
+    [
+        ("| Resting HR | 72 (8) |", "Resting time"),
+        ("| Exercise (hours) | 2.5 (0.6) |", "Exercise HR"),
+        ("| Bleeding (Y/N) | 4/16 |", "Bleeding time"),
+        ("| Hospitalization (Y/N) | 5/15 |", "Hospitalization duration"),
+        ("| Biceps (cm) | 32.1 (2.4) |", "Biceps MT"),
+    ],
+)
+def test_abbreviations_do_not_pass_as_units(row, measure):
+    table = f"Table 1 Baseline characteristics\n\n| Variable | Value |\n{row}"
+    outcomes = [sec("Primary", TIME_FRAME, role="primary", sid="P1"), sec(measure, TIME_FRAME, sid="S1")]
+    assert descriptors.reported_as_baseline(outcomes, paper(table)) == set()
+
+
+def test_all_empty_time_frames_are_not_uninformative_boilerplate():
+    table = "Table 1 Baseline characteristics\n\n| Variable | Value |\n| HbA1c (%) | 8.1 (1.0) |"
+    outcomes = [sec("Cardiovascular events", "", role="primary", sid="P1"), sec("HbA1c", "", sid="S1")]
+    assert descriptors.reported_as_baseline(outcomes, paper(table)) == set()
+
+
+def test_metre_abbreviation_folds_only_after_a_number():
+    table = "Table 1 Baseline characteristics\n\n| Variable | Value |\n| Personal best 50 m | 31.2 |"
+    outcomes = [sec("Primary", TIME_FRAME, role="primary", sid="P1"), sec("Personal best 50 mts.", TIME_FRAME, sid="S1")]
+    assert descriptors.reported_as_baseline(outcomes, paper(table)) == {"S1"}
