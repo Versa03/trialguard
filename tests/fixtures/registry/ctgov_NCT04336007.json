@@ -1,0 +1,116 @@
+{
+ "protocolSection": {
+  "identificationModule": {
+   "nctId": "NCT04336007",
+   "briefTitle": "Effects of Diathermy Application on Immediate Sports Performance of Paralympic Swimmers"
+  },
+  "statusModule": {
+   "studyFirstPostDateStruct": {
+    "date": "2020-04-07",
+    "type": "ACTUAL"
+   },
+   "primaryCompletionDateStruct": {
+    "date": "2021-05",
+    "type": "ESTIMATED"
+   },
+   "lastUpdatePostDateStruct": {
+    "date": "2021-02-11",
+    "type": "ACTUAL"
+   }
+  },
+  "outcomesModule": {
+   "primaryOutcomes": [
+    {
+     "measure": "Time-trials (Experimental Group)",
+     "description": "Time in Seconds that takes the athlete since taking off from the edge of the pool until reaching two different distances, 50 and 100 meters, measuring each distance twice, time will be measure by technical digital chronometer.",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Time-trials (Placebo Group)",
+     "description": "Time in Seconds that takes the athlete since taking off from the edge of the pool until reaching two different distances, 50 and 100 meters, measuring each distance twice, time will be measure by technical digital chronometer.",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Time-trials (Sham Group)",
+     "description": "Time in Seconds that takes the athlete since taking off from the edge of the pool until reaching two different distances, 50 and 100 meters, measuring each distance twice, time will be measure by technical digital chronometer.",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Change of Perceived exertion (Experimental Group)",
+     "description": "To measure the athlete's qualification of their exertion the Borg Rate of Perceived Exertion (RPE) Scale\u00ae will be used, previously validated and with the proper license, measures will be taken pre/post-competition.",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Change of Perceived exertion (Placebo group)",
+     "description": "To measure the athlete's qualification of their exertion the Borg Rate of Perceived Exertion (RPE) Scale\u00ae will be used, previously validated and with the proper license, measures will be taken pre/post-competition.",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Change of Perceived exertion (Sham group)",
+     "description": "To measure the athlete's qualification of their exertion the Borg Rate of Perceived Exertion (RPE) Scale\u00ae will be used, previously validated and with the proper license, measures will be taken pre/post-competition.",
+     "timeFrame": "through study completion, an average of 4 months"
+    }
+   ],
+   "secondaryOutcomes": [
+    {
+     "measure": "Age",
+     "description": "Birth date collected from the questionaire",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Sex",
+     "description": "Man or Woman",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "International Paralympic Committee Classification.",
+     "description": "Code between S1-10, S11-13 or S14",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Weight.",
+     "description": "Weight in kilograms",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Height.",
+     "description": "Height in centimeters",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Daily training time.",
+     "description": "Time of training comprehended on the following intervals 0-3 hours/3-6 hours/\\>6hours",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Comorbidity",
+     "description": "Presence of different conditions that might interfere with the study.",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Best swimming stroke",
+     "description": "Choose between breaststroke, butterfly stroke, front crawl or backstroke.",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Personal mark 50 mts.",
+     "description": "Best time record for 50 meters distance",
+     "timeFrame": "through study completion, an average of 4 months"
+    },
+    {
+     "measure": "Personal mark 100 mts.",
+     "description": "Best time record for 100 meters distance",
+     "timeFrame": "through study completion, an average of 4 months"
+    }
+   ]
+  },
+  "referencesModule": {
+   "references": [
+    {
+     "pmid": "36361500",
+     "type": "DERIVED"
+    }
+   ]
+  }
+ }
+}

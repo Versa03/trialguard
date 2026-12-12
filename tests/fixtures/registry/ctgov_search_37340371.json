@@ -1,0 +1,19 @@
+{
+ "studies": [
+  {
+   "protocolSection": {
+    "identificationModule": {
+     "nctId": "NCT03876145"
+    },
+    "referencesModule": {
+     "references": [
+      {
+       "pmid": "37340371",
+       "type": "DERIVED"
+      }
+     ]
+    }
+   }
+  }
+ ]
+}
