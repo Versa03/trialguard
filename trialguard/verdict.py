@@ -70,11 +70,15 @@ CONNECTIVES = frozenset({"in", "of", "at", "to", "for", "with", "from", "by", "o
 UNIT = r"(?:hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)"
 NUM = r"\d+(?:\.\d+)?"
 NUM_LIST = rf"{NUM}(?:\s*(?:,|and|or|&|to|-)\s*{NUM})*"
+AFTER_EVENT = (
+    r"(?:post[- ]?|after )(?:randomi[sz]ation|baseline|dos(?:e|ing)|treatment|surgery|operation|operative(?:ly)?|op"
+    r"|infusion|injection|intervention|procedure|partum|delivery|discharge|transplant(?:ation)?|enrol?ment)\b"
+)
 # Timepoints are compared through timepoint_days; left in the measure text they make two different measures
 # share words, and stripping bare digits instead would merge thresholds such as "PASI 75" and "PASI 90".
 TIMEPOINT = re.compile(
     rf"\b(?:(?:at|to|over|through|by|after|within|during|until|up to)\s+)?"
-    rf"(?:{UNIT}\s*{NUM_LIST}|{NUM_LIST}[\s-]*{UNIT}\b(?:\s*(?:post\w*|after \w+))?)"
+    rf"(?:{UNIT}\s*{NUM_LIST}|{NUM_LIST}[\s-]*{UNIT}\b(?:\s*{AFTER_EVENT})?)"
     r"|\b(?:follow[- ]?up|baseline)\b"
 )
 
@@ -138,6 +142,17 @@ def role_bonus(reg: CanonicalOutcome, rep: CanonicalOutcome) -> float:
     return ROLE_SAME if rep.role in ("primary", "secondary") and reg.role == rep.role else 0.0
 
 
+def measure_numbers(o: CanonicalOutcome) -> frozenset[float]:
+    """Numbers left in the measure after timepoints are stripped: cutoffs, grades and scale versions."""
+    return frozenset(float(n) for n in re.findall(NUM, matching_text(o.text)))
+
+
+def threshold_conflict(reg: CanonicalOutcome, rep: CanonicalOutcome) -> str | None:
+    """PASI 75 vs PASI 90, HbA1c < 7% vs < 6.5%, grade 3 vs grade 4: both name a number and the numbers differ."""
+    a, b = measure_numbers(reg), measure_numbers(rep)
+    return "different_threshold" if a and b and a != b else None
+
+
 def score_pair(reg: CanonicalOutcome, rep: CanonicalOutcome, cosine: float) -> ScoreTrace:
     lex = round(lexical_f1(scoring_tokens(reg), scoring_tokens(rep)), PRECISION)
     cos = round(float(cosine), PRECISION)
@@ -151,7 +166,7 @@ def score_pair(reg: CanonicalOutcome, rep: CanonicalOutcome, cosine: float) -> S
         metric_bonus=mt,
         role_bonus=rl,
         total=round(base + tp + mt + rl, PRECISION),
-        vetoed_by=canon.conflict(reg, rep),
+        vetoed_by=canon.conflict(reg, rep) or threshold_conflict(reg, rep),
     )
 
 

@@ -151,7 +151,7 @@ def test_rate_of_is_framing_but_heart_rate_is_a_measure():
 )
 def test_thresholds_inside_a_measure_keep_it_distinct(embedder, a, b):
     decisions = verdict.decide(registered(a), [reported(b, role="primary")], embedder)
-    assert Category.MATCHED_EXACT not in categories(decisions)
+    assert [c for _, _, c in categories(decisions)] == [Category.MISSING_PRIMARY, Category.NEW_PRIMARY]
 
 
 @needs_model
@@ -194,7 +194,23 @@ def test_live_ctgov_framing_and_timepoint_phrases_do_not_create_matches(embedder
         ("hba1c < 6.5% at 12-month follow-up", "hba1c < 6.5%"),
         ("pain over 24 weeks", "pain"),
         ("adverse events during weeks 4 and 12", "adverse events"),
+        ("2 hour postprandial glucose", "postprandial glucose"),
+        ("pain 6 hours post-dose", "pain"),
     ],
 )
 def test_matching_text_strips_timepoints_but_keeps_measure_numbers(text, expected):
     assert verdict.matching_text(text) == expected
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("HbA1c", "Proportion of patients with HbA1c < 7%"),
+        ("SF-36 physical component score", "SF-36 physical component score at 12 weeks"),
+        ("Change in HbA1c at 26 weeks", "HbA1c change from baseline to week 26"),
+    ],
+)
+def test_one_sided_or_equal_numbers_do_not_veto(embedder, a, b):
+    trace = verdict.score_matrix(registered(a), [reported(b)], embedder)[0][0]
+    assert trace.vetoed_by is None
