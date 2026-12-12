@@ -175,6 +175,10 @@
     "MI": {
       "expand": "myocardial infarction",
       "contexts": {}
+    },
+    "mRS": {
+      "expand": "modified rankin scale",
+      "contexts": {}
     }
   },
   "spellings": {
@@ -254,7 +258,8 @@
     "proportion of subjects with": "proportion of patients with",
     "heart failure hospitalisation": "hospitalisation for heart failure",
     "hospitalisation due to heart failure": "hospitalisation for heart failure",
-    "hospitalisation for worsening heart failure": "hospitalisation for heart failure"
+    "hospitalisation for worsening heart failure": "hospitalisation for heart failure",
+    "accelerometer units": "accelerometry units"
   },
   "stopwords": [
     "a", "an", "the", "of", "in", "on", "at", "to", "for", "and", "or",

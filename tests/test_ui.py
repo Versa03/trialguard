@@ -21,6 +21,23 @@ def test_static_app_js_is_served(client) -> None:
     assert "javascript" in response.headers["content-type"]
 
 
+def test_app_js_labels_every_category(client) -> None:
+    response = client.get("/static/app.js")
+    for category in (
+        "MATCHED_EXACT",
+        "PRIMARY_DEMOTED",
+        "SECONDARY_PROMOTED",
+        "TIMEPOINT_CHANGED",
+        "METRIC_CHANGED",
+        "MISSING_PRIMARY",
+        "MISSING_SECONDARY",
+        "NEW_PRIMARY",
+        "NEW_SECONDARY",
+        "REPORTED_NON_ENDPOINT",
+    ):
+        assert category in response.text
+
+
 def test_mcp_initialize_still_works(client) -> None:
     response = client.post(
         "/mcp",
