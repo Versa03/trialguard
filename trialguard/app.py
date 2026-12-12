@@ -1,3 +1,4 @@
+import ipaddress
 import os
 import threading
 from collections import OrderedDict
@@ -49,6 +50,7 @@ embedder = FastEmbedder()
 client_ip: ContextVar[str] = ContextVar("client_ip", default="unknown")
 
 _CACHE_SIZE = 64
+MAX_PDF_BYTES = 20 * 1024 * 1024
 _cache: OrderedDict[str, dict] = OrderedDict()
 _cache_lock = threading.Lock()
 
@@ -62,8 +64,12 @@ def run_audit(identifier: str, ip: str, pdf: bytes | None = None) -> dict:
                 return _cache[key]
     limiter.check(ip)
     budget.check()
-    with httpx.Client(timeout=60.0, follow_redirects=True) as client, OpenAICompatibleClient() as llm:
-        result = audit(identifier, client=client, llm=llm, embedder=embedder, pdf=pdf)
+    try:
+        with httpx.Client(timeout=60.0, follow_redirects=True) as client, OpenAICompatibleClient() as llm:
+            result = audit(identifier, client=client, llm=llm, embedder=embedder, pdf=pdf)
+    except ExtractionError as exc:
+        budget.charge(exc.usage.usd)
+        raise
     budget.charge(result.usage.usd)
     payload = result.model_dump(mode="json")
     if pdf is None:
@@ -110,6 +116,8 @@ mcp_app = mcp.streamable_http_app(
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # Load the ONNX model once before traffic, so concurrent first audits do not each build a session.
+    await anyio.to_thread.run_sync(embedder.embed, ["warm up"])
     async with mcp.session_manager.run():
         yield
 
@@ -117,9 +125,41 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="TrialGuard", lifespan=lifespan)
 
 
+PROXY_NETS = tuple(
+    ipaddress.ip_network(n)
+    for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10")
+)
+
+
+def is_proxy_hop(hop: str) -> bool:
+    try:
+        address = ipaddress.ip_address(hop)
+    except ValueError:
+        return False
+    return any(address in net for net in PROXY_NETS)
+
+
+def peer_ip(request: Request) -> str:
+    """The client as Render's edge saw it.
+
+    The edge sets True-Client-IP / CF-Connecting-IP and overwrites any client copy. Without them, the rightmost
+    X-Forwarded-For hop that is not an internal load balancer: hops to its left are client-supplied and forgeable.
+    """
+    for header in ("true-client-ip", "cf-connecting-ip"):
+        if value := request.headers.get(header, "").strip():
+            return value
+    hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    for hop in reversed(hops):
+        if not is_proxy_hop(hop):
+            return hop
+    if hops:
+        return hops[0]
+    return request.client.host if request.client else "unknown"
+
+
 @app.middleware("http")
 async def remember_client_ip(request: Request, call_next):
-    token = client_ip.set(request.client.host if request.client else "unknown")
+    token = client_ip.set(peer_ip(request))
     try:
         return await call_next(request)
     finally:
@@ -133,8 +173,10 @@ def health() -> dict[str, str]:
 
 @app.post("/api/audit")
 def api_audit(request: Request, identifier: str = Form(...), pdf: UploadFile | None = File(None)):
-    data = pdf.file.read() if pdf is not None else None
-    ip = request.client.host if request.client else "unknown"
+    data = pdf.file.read(MAX_PDF_BYTES + 1) if pdf is not None else None
+    if data is not None and len(data) > MAX_PDF_BYTES:
+        return JSONResponse(status_code=413, content={"error": "PDF is larger than 20 MB."})
+    ip = peer_ip(request)
     try:
         return run_audit(identifier, ip, data or None)
     except Exception as exc:

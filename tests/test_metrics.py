@@ -11,15 +11,20 @@ from trialguard.metrics import (
     mcc,
     outcome_metrics,
     stability,
+    trial_stability,
 )
 
 
 def test_outcome_metrics_perfect() -> None:
-    gold = {"a": "MATCHED_EXACT", "b": "MISSING_PRIMARY", "c": "NEW_SECONDARY"}
+    gold = {"a": "MATCHED_EXACT", "b": "MISSING_PRIMARY", "c": "MISSING_SECONDARY"}
     report = outcome_metrics(gold, dict(gold))
     assert report.n == 3
     assert report.macro_f1 == 1.0
-    assert set(report.per_category) == {"MATCHED_EXACT", "MISSING_PRIMARY", "NEW_SECONDARY"}
+    assert set(report.per_category) == {
+        "MATCHED_EXACT",
+        "MISSING_PRIMARY",
+        "MISSING_SECONDARY",
+    }
     assert all(score.f1 == 1.0 for score in report.per_category.values())
 
 
@@ -50,12 +55,31 @@ def test_outcome_metrics_partial_and_missing_prediction() -> None:
     assert no_prediction.per_category["MATCHED_EXACT"].predicted == 0
 
 
+def test_outcome_metrics_refuses_empty_and_unknown_categories() -> None:
+    with pytest.raises(ValueError):
+        outcome_metrics({}, {})
+    # A typo used to be skipped while still counting in n.
+    with pytest.raises(ValueError, match="unknown category"):
+        outcome_metrics({"a": "MISSING_PRIM"}, {})
+    # NEW_* are counts, never gold registered-outcome rows.
+    with pytest.raises(ValueError, match="unknown category"):
+        outcome_metrics({"a": "NEW_PRIMARY"}, {})
+    with pytest.raises(ValueError, match="unknown category"):
+        outcome_metrics({"a": "MATCHED_EXACT"}, {"a": "BOGUS"})
+
+
 def test_count_mae_averages_over_trials_and_categories() -> None:
     gold = {"t": {"MATCHED_EXACT": 2}}
     pred = {"t": {"MATCHED_EXACT": 1, "MISSING_PRIMARY": 1}}
     assert count_mae(gold, pred) == pytest.approx(2 / 9)
     assert count_mae({"t": {"MATCHED_EXACT": 1}}, {"t": {"MATCHED_EXACT": 1}}) == 0.0
-    assert count_mae({}, {}) == 0.0
+
+
+def test_count_mae_refuses_empty_trials_or_categories() -> None:
+    with pytest.raises(ValueError):
+        count_mae({}, {})
+    with pytest.raises(ValueError):
+        count_mae({"t": {}}, {"t": {}}, categories=())
 
 
 def test_always_discrepant_has_high_accuracy_but_zero_mcc() -> None:
@@ -69,23 +93,37 @@ def test_always_discrepant_has_high_accuracy_but_zero_mcc() -> None:
     assert mcc(gold, pred) == 0.0
 
 
-def test_balanced_accuracy_and_mcc_perfect_and_degenerate() -> None:
-    gold = {"a": True, "b": False, "c": True, "d": False}
-    pred = dict(gold)
-    assert balanced_accuracy(gold, pred) == 1.0
-    assert mcc(gold, pred) == pytest.approx(1.0)
+def test_single_class_gold_returns_none_not_misleading_zero() -> None:
+    # A perfect predictor on an all-discrepant gold set must not score 0.0.
+    all_discrepant = {f"t{i}": True for i in range(8)}
+    assert balanced_accuracy(all_discrepant, dict(all_discrepant)) is None
+    assert mcc(all_discrepant, dict(all_discrepant)) is None
 
-    all_positive = {"a": True, "b": True}
-    assert balanced_accuracy(all_positive, {"a": True, "b": True}) == 0.0
-    assert mcc(all_positive, {"a": True, "b": True}) == 0.0
+    all_consistent = {f"t{i}": False for i in range(8)}
+    assert balanced_accuracy(all_consistent, dict(all_consistent)) is None
+    assert mcc(all_consistent, dict(all_consistent)) is None
+
+
+def test_two_class_perfect_scores_one() -> None:
+    gold = {"a": True, "b": False, "c": True, "d": False}
+    assert balanced_accuracy(gold, dict(gold)) == 1.0
+    assert mcc(gold, dict(gold)) == pytest.approx(1.0)
 
 
 def test_stability_fraction_identical_across_runs() -> None:
     runs = [{"a": "X", "b": "Y"}, {"a": "X", "b": "Z"}, {"a": "X", "b": "Y"}]
     assert stability(runs) == pytest.approx(0.5)
-    assert stability([{"a": "X"}]) == 1.0
-    assert stability([]) == 0.0
-    assert stability([{"a": "X"}, {}]) == 0.0
+    with pytest.raises(ValueError):
+        stability([])
+    with pytest.raises(ValueError):
+        stability([{}])
+
+
+def test_trial_stability_detects_verdict_flip() -> None:
+    stable = [{"t": "DISCREPANT"}, {"t": "DISCREPANT"}]
+    assert trial_stability(stable) == 1.0
+    flipped = [{"t": "CONSISTENT"}, {"t": "DISCREPANT"}]
+    assert trial_stability(flipped) == 0.0
 
 
 def test_cost_and_alignment_rates() -> None:
@@ -98,6 +136,7 @@ def test_cost_and_alignment_rates() -> None:
     assert cost["mean_input_tokens"] == pytest.approx(200)
     assert cost["mean_output_tokens"] == pytest.approx(100)
     assert cost["mean_tokens"] == pytest.approx(300)
-    assert cost_metrics([])["mean_usd"] == 0.0
+    with pytest.raises(ValueError):
+        cost_metrics([])
     assert alignment_rate([True, False, True]) == pytest.approx(2 / 3)
-    assert alignment_rate([]) == 0.0
+    assert alignment_rate([]) is None

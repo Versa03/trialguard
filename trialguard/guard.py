@@ -31,6 +31,8 @@ class RateLimiter:
             if len(hits) >= self.limit:
                 raise RateLimited(key)
             hits.append(now)
+            for stale in [k for k, v in self._hits.items() if not v or now - v[-1] >= self.window_s]:
+                del self._hits[stale]
 
 
 class DailyBudget:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from typing import Any, Protocol
@@ -13,8 +14,8 @@ from .models import Usage
 
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
-DEFAULT_USD_PER_MTOK_IN = 0.30
-DEFAULT_USD_PER_MTOK_OUT = 2.50
+DEFAULT_USD_PER_MTOK_IN = 0.05
+DEFAULT_USD_PER_MTOK_OUT = 0.48
 
 _ERROR_BODY_LIMIT = 1000
 
@@ -54,7 +55,8 @@ class OpenAICompatibleClient:
         self.base_url = (
             base_url or os.getenv("TRIALGUARD_LLM_BASE_URL") or DEFAULT_BASE_URL
         ).rstrip("/")
-        self._api_key = api_key if api_key is not None else os.getenv("TRIALGUARD_LLM_API_KEY")
+        key = api_key if api_key is not None else os.getenv("TRIALGUARD_LLM_API_KEY")
+        self._api_key = key.strip() if key else None
         self.model = model or os.getenv("TRIALGUARD_LLM_MODEL") or DEFAULT_MODEL
         self.usd_per_mtok_in = _env_float(
             "TRIALGUARD_LLM_USD_PER_MTOK_IN", DEFAULT_USD_PER_MTOK_IN, usd_per_mtok_in
@@ -64,7 +66,7 @@ class OpenAICompatibleClient:
         )
         if reasoning_effort is None:
             reasoning_effort = os.getenv("TRIALGUARD_LLM_REASONING_EFFORT", "none")
-        self.reasoning_effort = reasoning_effort
+        self.reasoning_effort = reasoning_effort.strip()
 
     def __enter__(self) -> "OpenAICompatibleClient":
         return self
@@ -103,7 +105,8 @@ class OpenAICompatibleClient:
                 headers=self._headers(),
             )
         except httpx.HTTPError as exc:
-            raise LLMError(f"LLM request failed: {exc}") from exc
+            message = str(exc).replace(self._api_key, "***") if self._api_key else str(exc)
+            raise LLMError(f"LLM request failed: {message}") from None
 
         if response.status_code >= 400:
             body = response.text
@@ -124,8 +127,8 @@ class OpenAICompatibleClient:
         usage_raw = data.get("usage")
         if not isinstance(usage_raw, dict):
             usage_raw = {}
-        input_tokens = int(usage_raw.get("prompt_tokens") or 0)
-        output_tokens = int(usage_raw.get("completion_tokens") or 0)
+        input_tokens = _token_count(usage_raw.get("prompt_tokens"))
+        output_tokens = _token_count(usage_raw.get("completion_tokens"))
         usd = _reported_cost(usage_raw.get("cost"))
         if usd is None:
             usd = (
@@ -174,7 +177,7 @@ def _parse_content(content: Any) -> dict:
         return content
     if isinstance(content, list):
         content = "".join(
-            part.get("text") or "" for part in content if isinstance(part, dict)
+            part["text"] for part in content if isinstance(part, dict) and isinstance(part.get("text"), str)
         )
     if not isinstance(content, str):
         raise ValueError("LLM message content was not text")
@@ -192,16 +195,27 @@ def _reported_cost(raw: Any) -> float | None:
     """OpenRouter bills the real price in usage.cost; prefer it over list prices."""
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         return None
-    return float(raw)
+    cost = float(raw)
+    return cost if math.isfinite(cost) and cost >= 0 else None
+
+
+def _token_count(raw: Any) -> int:
+    if isinstance(raw, bool):
+        return 0
+    try:
+        return max(0, int(raw or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _env_float(name: str, default: float, explicit: float | None) -> float:
     if explicit is not None:
-        return explicit
+        return explicit if math.isfinite(explicit) and explicit >= 0 else default
     raw = os.getenv(name)
     if raw is None or raw == "":
         return default
     try:
-        return float(raw)
+        value = float(raw)
     except ValueError:
         return default
+    return value if math.isfinite(value) and value >= 0 else default

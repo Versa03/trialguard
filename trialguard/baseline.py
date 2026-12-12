@@ -17,6 +17,9 @@ from trialguard.pipeline import load_paper
 from trialguard.registry import fetch_registry, resolve
 from trialguard.verdict import Embedder, is_discrepant, is_major
 
+# Keeps the prompt inside the model's context window; the extraction prompt sees the same papers.
+MAX_PAPER_CHARS = 300_000
+
 REGISTERED_CATEGORIES = [
     Category.MATCHED_EXACT,
     Category.MISSING_PRIMARY,
@@ -81,24 +84,37 @@ def build_prompt(registry, paper) -> str:
             "",
             f"Registered outcomes (JSON): {json.dumps(outcomes)}",
             "",
-            f"Paper text:\n{paper.text}",
+            f"Paper text:\n{paper.text[:MAX_PAPER_CHARS]}",
             "",
             'Return only a JSON object {"registered": [...], "new": [...]}.',
         ]
     )
 
 
-def to_decisions(payload: dict, registry) -> tuple[Decision, ...]:
+def to_decisions(payload: object, registry) -> tuple[Decision, ...]:
+    """Raises ValueError on output that does not follow the schema, so the caller retries once."""
+    if not isinstance(payload, dict):
+        raise ValueError("baseline output must be a JSON object")
+    judged, new = payload.get("registered"), payload.get("new")
+    if not isinstance(judged, list) or not isinstance(new, list):
+        raise ValueError("baseline output needs 'registered' and 'new' lists")
+    if registry.outcomes and not judged:
+        raise ValueError("baseline output judged no registered outcome")
+    if any(not isinstance(item, dict) for item in judged + new):
+        raise ValueError("baseline output items must be objects")
     by_id = {}
-    for item in payload.get("registered", []):
-        if isinstance(item, dict) and item.get("id") in {o.id for o in registry.outcomes}:
-            by_id.setdefault(item["id"], Category(item["category"]))
+    for item in judged:
+        category = Category(item.get("category"))
+        if category not in REGISTERED_CATEGORIES:
+            raise ValueError(f"{category.value} is not a category for a registered outcome")
+        if item.get("id") in {o.id for o in registry.outcomes}:
+            by_id.setdefault(item["id"], category)
     decisions = []
     for o in registry.outcomes:
         missing = Category.MISSING_PRIMARY if o.role == "primary" else Category.MISSING_SECONDARY
         category = by_id.get(o.id, missing)
         decisions.append(Decision(category=category, major=is_major(category, o.role), registered_id=o.id))
-    for item in payload.get("new", []):
+    for item in new:
         category = Category.NEW_PRIMARY if item.get("role") == "primary" else Category.NEW_SECONDARY
         decisions.append(Decision(category=category, major=is_major(category, None)))
     return tuple(decisions)
@@ -129,6 +145,12 @@ def audit_llm_only(
             decisions = to_decisions(payload, registry)
             break
         except (ValueError, KeyError, TypeError) as exc:
+            failed = getattr(exc, "usage", None) or Usage()
+            usage = Usage(
+                input_tokens=usage.input_tokens + failed.input_tokens,
+                output_tokens=usage.output_tokens + failed.output_tokens,
+                usd=usage.usd + failed.usd,
+            )
             last_error = exc
     else:
         raise ExtractionError(f"baseline returned invalid output twice: {last_error}", usage)

@@ -5,6 +5,9 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import math
+import re
+import sys
 from pathlib import Path
 
 SPLIT_SEED = "trialguard-split-v1"
@@ -31,16 +34,87 @@ def _seed_rank(nct_id: str) -> tuple[int, str]:
     return int(digest, 16), nct_id
 
 
-def assign_splits(rows: list[dict[str, str]], dev_fraction: float = DEV_FRACTION) -> list[dict[str, str]]:
-    """Stratify by journal and send the lowest seeded hashes to dev (~40%)."""
+def _journal_rank(journal: str) -> int:
+    return int(hashlib.sha256(f"{SPLIT_SEED}:{journal}".encode()).hexdigest(), 16)
+
+
+def normalize_journal(value: str | None) -> str:
+    """Casefold and strip punctuation so "The Lancet" and "the lancet." stratify together."""
+    text = re.sub(r"[^\w\s]", " ", (value or "").casefold())
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def largest_remainder(
+    sizes: list[int], target: int, ranks: list[int], dev_fraction: float = DEV_FRACTION
+) -> list[int]:
+    """Apportion ``target`` dev slots across strata.
+
+    Floors first, give every stratum with >= 2 trials one dev trial, then hand the
+    remaining slots to the largest fractional parts (seeded tie-break). If the minimum
+    guarantees exceed the target, they win: an unsplittable stratum still gets a dev trial.
+    """
+    count = len(sizes)
+    ideals = [dev_fraction * size for size in sizes]
+    allocation = [math.floor(ideal) for ideal in ideals]
+    for index, size in enumerate(sizes):
+        if size >= 2 and allocation[index] < 1:
+            allocation[index] = 1
+        allocation[index] = min(allocation[index], size)
+
+    # Remaining deficit after the minimum bump, not the raw fractional part: a stratum
+    # already pushed from 0 to 1 must not then win a second slot ahead of an empty one.
+    deficit = [ideals[index] - allocation[index] for index in range(count)]
+    order = sorted(range(count), key=lambda index: (-deficit[index], ranks[index]))
+
+    remainder = target - sum(allocation)
+    while remainder > 0:
+        progressed = False
+        for index in order:
+            if remainder <= 0:
+                break
+            if allocation[index] < sizes[index]:
+                allocation[index] += 1
+                remainder -= 1
+                progressed = True
+        if not progressed:
+            break
+
+    while remainder < 0:
+        progressed = False
+        for index in reversed(order):
+            if remainder >= 0:
+                break
+            floor = 1 if sizes[index] >= 2 else 0
+            if allocation[index] > floor:
+                allocation[index] -= 1
+                remainder += 1
+                progressed = True
+        if not progressed:
+            break
+
+    return allocation
+
+
+def assign_splits(
+    rows: list[dict[str, str]], dev_fraction: float = DEV_FRACTION
+) -> list[dict[str, str]]:
+    """Stratify by normalised journal and apportion the global dev share exactly."""
     groups: dict[str, list[dict[str, str]]] = {}
     for row in rows:
-        groups.setdefault(row.get("journal", ""), []).append(row)
+        groups.setdefault(normalize_journal(row.get("journal", "")), []).append(row)
 
-    for group in groups.values():
-        ordered = sorted(group, key=lambda row: _seed_rank(row["nct_id"]))
-        n_dev = int(len(ordered) * dev_fraction + 0.5)
-        for index, row in enumerate(ordered):
+    journals = sorted(groups)
+    sizes = [len(groups[journal]) for journal in journals]
+    for journal in journals:
+        groups[journal].sort(key=lambda row: _seed_rank(row["nct_id"]))
+
+    target = math.floor(dev_fraction * len(rows) + 0.5)
+    allocation = largest_remainder(
+        sizes, target, [_journal_rank(journal) for journal in journals], dev_fraction
+    )
+
+    for journal, n_dev in zip(journals, allocation):
+        for index, row in enumerate(groups[journal]):
             row["split"] = "dev" if index < n_dev else "holdout"
     return rows
 
@@ -74,17 +148,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bench-dir", type=Path, default=Path(__file__).resolve().parent)
     parser.add_argument("--dev-fraction", type=float, default=DEV_FRACTION)
     parser.add_argument("--dry-run", action="store_true", help="print the split without writing")
+    parser.add_argument(
+        "--force", action="store_true", help="regenerate an existing split.sha256"
+    )
     args = parser.parse_args(argv)
 
     bench_dir: Path = args.bench_dir
     trials_path = bench_dir / "gold_trials.csv"
+    sha_path = bench_dir / "split.sha256"
+    if sha_path.exists() and not args.force and not args.dry_run:
+        print(
+            f"{sha_path} already exists; the split is frozen. Pass --force to regenerate.",
+            file=sys.stderr,
+        )
+        return 2
+
     rows, fieldnames = read_trials(trials_path)
     assign_splits(rows, args.dev_fraction)
     digest = split_hash(rows)
 
     if not args.dry_run:
         write_trials(trials_path, rows, fieldnames)
-        (bench_dir / "split.sha256").write_text(digest + "\n", encoding="utf-8")
+        sha_path.write_text(digest + "\n", encoding="utf-8")
 
     for row in sorted(rows, key=lambda item: item["nct_id"]):
         print(f"{row['nct_id']}\t{row['split']}\t{row.get('journal', '')}")

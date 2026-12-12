@@ -11,6 +11,7 @@ ALIGNMENT_THRESHOLD = 92.0
 MIN_QUOTE_CHARS = 15
 MIN_QUOTE_WORDS = 3
 _WORD = re.compile(r"\w+")
+_LETTER_RE = re.compile(r"[^\W\d_]")
 
 _DASH_TRANSLATION = {
     "\u2010": "-",
@@ -57,23 +58,46 @@ def normalize_for_alignment(text: str) -> str:
     return text.lower().strip()
 
 
-def _is_word_char(ch: str) -> bool:
-    return ch.isalnum() or ch in "-'"
+_EDGE_PUNCT = ".,;:"
 
 
-def _snap_to_word_boundaries(paper_norm: str, start: int, end: int) -> tuple[int, int]:
-    """Trim boundary spaces/punctuation, then extend only a word cut mid-way."""
-    while start < end and not _is_word_char(paper_norm[start]):
-        start += 1
-    while end > start and not _is_word_char(paper_norm[end - 1]):
-        end -= 1
-    if start == end:
-        return start, end
-    while start > 0 and _is_word_char(paper_norm[start - 1]):
-        start -= 1
-    while end < len(paper_norm) and _is_word_char(paper_norm[end]):
-        end += 1
-    return start, end
+def _token_starts_ends(paper_norm: str, lo: int, hi: int) -> tuple[list[int], list[int]]:
+    """Whitespace-token starts and ends from one token before `lo` to one token after `hi`."""
+    before = paper_norm.rfind(" ", 0, lo)
+    wlo = paper_norm.rfind(" ", 0, max(before, 0)) + 1 if before > 0 else 0
+    after = paper_norm.find(" ", hi)
+    nxt = paper_norm.find(" ", after + 1) if after != -1 else -1
+    whi = len(paper_norm) if nxt == -1 else nxt
+    tokens = [(wlo + m.start(), wlo + m.end()) for m in re.finditer(r"\S+", paper_norm[wlo:whi])]
+    return [t[0] for t in tokens], [t[1] for t in tokens]
+
+
+def _best_token_span(paper_norm: str, quote_norm: str, start: int, end: int) -> tuple[float, int, int]:
+    """Re-score every token-aligned span near the fuzzy window and keep the one closest to the quote.
+
+    Offsets then never cut a number, percentage or bracket, and a span that drags in a neighbouring word, a
+    disjoint piece of a long token, or the prefix of a longer word scores lower than the clean span.
+    """
+    target = quote_norm.strip(_EDGE_PUNCT + " ")
+    starts, ends = _token_starts_ends(paper_norm, start, end)
+    best = (0.0, -1, -1)
+    for s in starts:
+        for e in ends:
+            if e <= s:
+                continue
+            while e > s and paper_norm[e - 1] in _EDGE_PUNCT:
+                e -= 1
+            score = float(fuzz.ratio(paper_norm[s:e], target))
+            if score > best[0] or (score == best[0] and best[1] >= 0 and e - s < best[2] - best[1]):
+                best = (score, s, e)
+    return best
+
+
+def _exact_word_match(paper_norm: str, quote_norm: str) -> int:
+    before = r"(?<![\w-])" if quote_norm[0].isalnum() else r"(?<!\w)" if quote_norm[0] == "-" else ""
+    after = r"(?![\w-])" if quote_norm[-1].isalnum() else ""
+    match = re.search(before + re.escape(quote_norm) + after, paper_norm)
+    return -1 if match is None else match.start()
 
 
 def align_quote(paper_norm: str, quote: str) -> tuple[float, int | None, int | None]:
@@ -81,22 +105,22 @@ def align_quote(paper_norm: str, quote: str) -> tuple[float, int | None, int | N
     quote_norm = normalize_for_alignment(quote)
     if not quote_norm or not paper_norm:
         return 0.0, None, None
-    if len(quote_norm) < MIN_QUOTE_CHARS or len(_WORD.findall(quote_norm)) < MIN_QUOTE_WORDS:
+    too_short = len(quote_norm) < MIN_QUOTE_CHARS or len(_WORD.findall(quote_norm)) < MIN_QUOTE_WORDS
+    if too_short or not _LETTER_RE.search(quote_norm):
         return 0.0, None, None
     if len(quote_norm) > len(paper_norm):
         return 0.0, None, None
 
-    start = paper_norm.find(quote_norm)
+    start = _exact_word_match(paper_norm, quote_norm)
     if start != -1:
         return 100.0, start, start + len(quote_norm)
 
     alignment = fuzz.partial_ratio_alignment(quote_norm, paper_norm)
-    score = float(alignment.score)
-    if score < ALIGNMENT_THRESHOLD:
-        return score, None, None
-    start, end = _snap_to_word_boundaries(
-        paper_norm, int(alignment.dest_start), int(alignment.dest_end)
+    if alignment.score < ALIGNMENT_THRESHOLD:
+        return float(alignment.score), None, None
+    score, start, end = _best_token_span(
+        paper_norm, quote_norm, int(alignment.dest_start), int(alignment.dest_end)
     )
-    if start == end:
+    if score < ALIGNMENT_THRESHOLD or start < 0:
         return score, None, None
     return score, start, end
