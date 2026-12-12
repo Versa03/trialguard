@@ -1,0 +1,71 @@
+{
+ "protocolSection": {
+  "identificationModule": {
+   "nctId": "NCT01799733",
+   "briefTitle": "Alternative Treatments for Premenstrual Dysphoric Disorder"
+  },
+  "statusModule": {
+   "studyFirstPostDateStruct": {
+    "date": "2013-02-27",
+    "type": "ESTIMATED"
+   },
+   "primaryCompletionDateStruct": {
+    "date": "2018-05-10",
+    "type": "ACTUAL"
+   },
+   "lastUpdatePostDateStruct": {
+    "date": "2022-02-04",
+    "type": "ACTUAL"
+   }
+  },
+  "outcomesModule": {
+   "primaryOutcomes": [
+    {
+     "measure": "Treatment-Related Changes from baseline in mood ratings",
+     "description": "Mood ratings include Hamilton Rating Scale for Depression (HRSD), Beck Depression Inventory (BDI), atypical depression symptoms as part of the Structured Interview Guide for the Hamilton Depression Rating Scale, Seasonal Affective Disorders version (SIGH-SAD), Beck Anxiety Inventory (BAI), mania ratings, the Psychological General Well-Being Index (PGWI) and daily mood self-ratings (DMR) that include core PMDD symptoms of anxiety and irritability as required during diagnostic evaluation, before, during and after each wake and light intervention at the same time of day (between 15:00-17:00 h). To assess more acute effects on mood that may occur more rapidly during the wake interventions, subjects will complete DMRs twice daily beginning the evening before the wake therapy intervention and continuing until the morning after the recovery night of sleep.",
+     "timeFrame": "baseline (month 2) and 1-2 days post intervention (months 3,5)"
+    },
+    {
+     "measure": "Treatment-Related Changes from Baseline in Urinary 6-sulfatoxymelatonin (6-SMT)",
+     "description": "6-SMT is a principal melatonin metabolite that is abundant in urine, well correlated with plasma melatonin, and serves as an excellent marker for circadian phase response.",
+     "timeFrame": "baseline (month 2) and 1-2 days post intervention (months 3,5)"
+    },
+    {
+     "measure": "Treatment-related changes in objective and subjective sleep measures",
+     "description": "Using actigraphy, we will obtain objective measures of the sleep/wake cycle to ensure appropriate sleep/wake times during wake therapy, and during the light interventions as it is an important biological rhythm with which to compare the intervention-induced melatonin rhythm changes. To assess subjective sleep quality, we will use the Pittsburgh Sleep Quality Index (PSQI) and a visual analogue scale.",
+     "timeFrame": "baseline (month 2) and 1-2 days post intervention (months 3,5)"
+    }
+   ],
+   "secondaryOutcomes": [
+    {
+     "measure": "Effects of expectation, morningness/eveningness and seasonality on primary outcome measures",
+     "description": "Prior to entering the study, subjects will complete expectation forms measuring their expectation for change with the interventions (100 mm line from \"much worse\" to \"much better\") as well as Horne-\u00d6stberg scales to assess morningness and eveningness, as these variables may mediate or moderate primary outcome measures. To determine whether seasonality affects outcome, subjects will complete the Seasonal Pattern Assessment Questionnaire (SPAQ).",
+     "timeFrame": "baseline"
+    },
+    {
+     "measure": "Treatment-related changes from baseline in reproductive hormones",
+     "description": "We will obtain overnight urinary samples for estradiol, progesterone, gonadotropins and prolactin (obtained at the same time of 6-SMT overnight collections in baseline and intervention months).",
+     "timeFrame": "baseline (month 2) and 1-2 days post intervention (months 3,5)"
+    },
+    {
+     "measure": "Subjective visual analog scale-based global assessment of treatment effectiveness",
+     "description": "Following both treatment interventions, subjects will complete a visual analog scale-based global assessment of treatment effectiveness.",
+     "timeFrame": "1-2 days post second intervention (month 5)"
+    },
+    {
+     "measure": "Subjective assessment of side effects to treatment",
+     "description": "Following each treatment interventions, subjects will complete an assessment of side effects using the Side Effects Checklist.",
+     "timeFrame": "1-2 days post intervention (months 3,5)"
+    }
+   ]
+  },
+  "referencesModule": {
+   "references": [
+    {
+     "pmid": "36520251",
+     "type": "DERIVED"
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,38 @@
+{
+ "epmc": {
+  "EXT_ID:37340371 AND SRC:MED": "epmc_37340371.json",
+  "PMCID:PMC10283261": "epmc_37340371.json",
+  "DOI:\"10.1186/s12905-023-02473-2\"": "epmc_37340371.json",
+  "EXT_ID:36361500 AND SRC:MED": "epmc_36361500.json",
+  "PMCID:PMC9656992": "epmc_36361500.json",
+  "DOI:\"10.3390/ijerph192114620\"": "epmc_36361500.json",
+  "EXT_ID:36536333 AND SRC:MED": "epmc_36536333.json",
+  "PMCID:PMC9764482": "epmc_36536333.json",
+  "DOI:\"10.1186/s12891-022-06089-9\"": "epmc_36536333.json",
+  "EXT_ID:34983600 AND SRC:MED": "epmc_34983600.json",
+  "PMCID:PMC8724733": "epmc_34983600.json",
+  "DOI:\"10.1186/s13054-021-03873-2\"": "epmc_34983600.json",
+  "EXT_ID:36520251 AND SRC:MED": "epmc_36520251.json",
+  "PMCID:PMC9908689": "epmc_36520251.json",
+  "DOI:\"10.1007/s00737-022-01283-z\"": "epmc_36520251.json",
+  "EXT_ID:42694505 AND SRC:MED": "epmc_42694505.json"
+ },
+ "datalinks": {
+  "42694505": "datalinks_42694505.json"
+ },
+ "studies": {
+  "NCT03876145": "ctgov_NCT03876145.json",
+  "NCT04336007": "ctgov_NCT04336007.json",
+  "NCT04492748": "ctgov_NCT04492748.json",
+  "NCT03852537": "ctgov_NCT03852537.json",
+  "NCT01799733": "ctgov_NCT01799733.json"
+ },
+ "searches": {
+  "AREA[ReferencePMID]37340371": "ctgov_search_37340371.json",
+  "AREA[ReferencePMID]36361500": "ctgov_search_36361500.json",
+  "AREA[ReferencePMID]36536333": "ctgov_search_36536333.json",
+  "AREA[ReferencePMID]34983600": "ctgov_search_34983600.json",
+  "AREA[ReferencePMID]36520251": "ctgov_search_36520251.json",
+  "AREA[ReferencePMID]42694505": "ctgov_search_42694505.json"
+ }
+}
