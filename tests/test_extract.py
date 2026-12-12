@@ -1150,6 +1150,38 @@ def test_explicit_nan_price_falls_back() -> None:
     assert OpenAICompatibleClient(api_key="k", model="m", usd_per_mtok_in=float("nan")).usd_per_mtok_in == 0.05
 
 
+def _sent_payload(base_url: str, monkeypatch, providers: str | None = None) -> dict:
+    if providers is not None:
+        monkeypatch.setenv("TRIALGUARD_LLM_PROVIDERS", providers)
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        body = {"choices": [{"message": {"content": json.dumps({"outcomes": []})}}], "usage": {}}
+        return httpx.Response(200, content=json.dumps(body), headers={"content-type": "application/json"})
+
+    client = OpenAICompatibleClient(
+        httpx.Client(transport=httpx.MockTransport(handler)), base_url=base_url, api_key="k"
+    )
+    client.complete_json("p", OUTCOME_SCHEMA)
+    return sent[0]
+
+
+def test_openrouter_requests_pin_a_provider_order_and_seed(monkeypatch):
+    payload = _sent_payload("https://openrouter.ai/api/v1", monkeypatch, "deepinfra/fp8, parasail/fp8")
+    assert payload["seed"] == 0
+    assert payload["provider"] == {
+        "order": ["deepinfra/fp8", "parasail/fp8"],
+        "allow_fallbacks": True,
+        "require_parameters": True,
+    }
+
+
+def test_other_endpoints_get_no_openrouter_routing_fields(monkeypatch):
+    payload = _sent_payload("http://localhost:8000/v1", monkeypatch)
+    assert "provider" not in payload and "seed" not in payload
+
+
 def test_outcome_schema_and_prompt_include_kind() -> None:
     item_schema = OUTCOME_SCHEMA["properties"]["outcomes"]["items"]
     assert "kind" in item_schema["required"]
