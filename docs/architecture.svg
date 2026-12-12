@@ -80,7 +80,7 @@
   <g transform="translate(312, 186)">
     <rect width="160" height="100" class="box"/>
     <text x="80" y="26" text-anchor="middle" class="font title">Paper text</text>
-    <text x="80" y="46" text-anchor="middle" class="font sub">PDF (pypdfium2 + pdfplumber)</text>
+    <text x="80" y="46" text-anchor="middle" class="font sub">Local PDF</text>
     <text x="80" y="62" text-anchor="middle" class="font sub">Europe PMC OA XML</text>
     <text x="80" y="78" text-anchor="middle" class="font sub">NCBI author manuscript</text>
     <text x="80" y="93" text-anchor="middle" class="font sub">else abstract-only</text>
@@ -96,8 +96,8 @@
     <text x="88" y="2.5" text-anchor="middle" class="font badge-text">ONLY LLM STEP</text>
     <text x="88" y="28" text-anchor="middle" class="font title">LLM extraction</text>
     <text x="88" y="48" text-anchor="middle" class="font sub">Blind structured JSON</text>
-    <text x="88" y="64" text-anchor="middle" class="font sub">Fuzzy quote align (&gt;=92)</text>
-    <text x="88" y="80" text-anchor="middle" class="font sub">3-sample majority consensus</text>
+    <text x="88" y="64" text-anchor="middle" class="font sub">Python: quote align (&gt;=92)</text>
+    <text x="88" y="80" text-anchor="middle" class="font sub">Python: 3-sample consensus</text>
     <text x="88" y="99" text-anchor="middle" class="font" font-size="10" font-weight="600" fill="#b45309">Never decides verdicts</text>
   </g>
 

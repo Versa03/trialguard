@@ -31,11 +31,9 @@
 
 ## Why TrialGuard
 
-Clinical trials frequently omit pre-registered outcomes, report unprespecified outcomes, or change primary/secondary roles, metrics, and timepoints between registration and publication—the [COMPare project](https://doi.org/10.1186/s13063-019-3173-2) found outcome discrepancies in 58 of 67 trials published in five leading medical journals. Manual checking takes 30–60 minutes per paper, while existing automated approaches such as [RegCheck](https://doi.org/10.64898/2026.07.30.26358885) (Cummins et al., medRxiv 2026) rely on LLM judgement at several dollars per paper.
+Clinical trials frequently omit pre-registered outcomes, report unprespecified outcomes, or change primary/secondary roles, metrics, and timepoints between registration and publication—the [COMPare project](https://doi.org/10.1186/s13063-019-3173-2) found outcome discrepancies in 58 of 67 trials published in five leading medical journals. Existing automated approaches such as [RegCheck](https://doi.org/10.64898/2026.07.30.26358885) (Cummins et al., medRxiv 2026) let an LLM judge whether an outcome changed; TrialGuard confines the LLM to extraction and decides in deterministic Python.
 
 TrialGuard separates reading from judging: an LLM reads the published paper **without seeing the registry** to extract reported outcomes with verbatim quotes, and pure-Python code canonicalizes, matches, and decides every discrepancy deterministically. **The LLM never decides whether an outcome was switched.**
-
-Built for **Agent Stack 48, Track 01 (Specialized AI Agents)**.
 
 ## Features
 
@@ -117,7 +115,7 @@ Add it to Claude Code:
 claude mcp add --transport http trialguard https://trialguard-8a9u.onrender.com/mcp
 ```
 
-Or configure any MCP client supporting streamable HTTP:
+Or, for Claude Code's `.mcp.json` (other clients that support streamable HTTP take the same URL in their own config format):
 
 ```json
 {
@@ -150,11 +148,13 @@ uv run python run_benchmark.py --split dev --full-text --runs 5
 # LLM-only baseline on the same trials
 uv run python run_benchmark.py --split dev --full-text --runs 5 --baseline
 
-# Inspect selected trials without calling the LLM (or use --oa-only without local PDFs)
+# Print the plan (which trials run, and from which text source) without calling the LLM
 uv run python run_benchmark.py --split dev --full-text --plan-only
 ```
 
 ### Dev set (used for tuning) — N = 6 full-text trials, 31 outcome decisions, 5 runs
+
+> **Reproducing N = 6:** 3 dev trials have open-access full text and run from a fresh clone. The other 3 (NCT01372748, NCT01623180, NCT02201940) need their publisher PDFs placed at `data/papers/<NCT>.pdf`; the PDFs are copyrighted and gitignored, so without them `--plan-only` reports `oa=3 pdf=0` and the run covers 3 trials.
 
 | Metric | TrialGuard | LLM-only baseline |
 | --- | ---: | ---: |
