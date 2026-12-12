@@ -261,6 +261,12 @@ def test_a_leading_timepoint_does_not_swallow_the_measure_number():
         ("ACR 20 and ACR 50", "ACR 20"),
         ("grade 3 or grade 4 adverse events", "grade 4 adverse events"),
         ("HbA1c < 7.0% in patients with HbA1c >= 8.0% at baseline", "HbA1c < 8.0%"),
+        ("HbA1c < 7.0%", "HbA1c > 8.0%"),
+        ("HbA1c < 7.0%", "HbA1c >= 7.0%"),
+        ("Weight loss >= 10%", "Weight loss < 5%"),
+        ("mRS <= 2", "mRS > 2"),
+        ("Grade 3/4 adverse events", "Grade 3 adverse events"),
+        ("PASI 75/90", "PASI 75"),
     ],
 )
 def test_these_cutoff_pairs_veto(a, b):
@@ -269,3 +275,17 @@ def test_these_cutoff_pairs_veto(a, b):
 
 def test_sentence_final_cutoff_is_read():
     assert verdict.cutoffs(registered("HbA1c < 7.")[0]) == {"below": frozenset({7.0})}
+
+
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("Grade 3-4 adverse events", "Grade 3 or grade 4 adverse events"),
+        ("Grade 3 to 4 adverse events", "grade 3/4 adverse events"),
+        ("PASI 75 at week 16", "PASI 75 response at 16 weeks"),
+        ("PASI 75 and 12 weeks", "PASI 75"),
+        ("HbA1c < 7.0% in patients with HbA1c >= 8.0% at baseline", "HbA1c < 7.0%"),
+    ],
+)
+def test_these_cutoff_pairs_do_not_veto(a, b):
+    assert verdict.threshold_conflict(registered(a)[0], reported(b)) is None

@@ -150,7 +150,10 @@ ABOVE = r"(?:>=|\u2265|>|at least|greater than|more than|above)"
 DURATION = r"(?:{UNIT}|minutes?|mins?|seconds?|secs?|h)".format(UNIT=UNIT)
 CUTOFF = re.compile(rf"({BELOW}|{ABOVE})\s*({NUM})(?!\d)(?!\.\d)(?![\s-]*{DURATION}\b)")
 BELOW_RE = re.compile(BELOW)
-NAMED_CUTOFF = re.compile(r"\b(pasi|acr|easi|asas|grade)[\s-]*(\d+)\b")
+NAMED_CUTOFF = re.compile(
+    rf"\b(pasi|acr|easi|asas|grade)[\s-]*(\d+(?:\s*(?:/|-|\u2013|to|or|and)\s*\d+\b(?![\s-]*{DURATION}\b))*)\b"
+)
+DIRECTIONS = frozenset({"below", "above"})
 
 
 def cutoffs(o: CanonicalOutcome) -> dict[str, frozenset[float]]:
@@ -160,8 +163,8 @@ def cutoffs(o: CanonicalOutcome) -> dict[str, frozenset[float]]:
     for comparator, value in CUTOFF.findall(raw):
         direction = "below" if BELOW_RE.fullmatch(comparator) else "above"
         found.setdefault(direction, set()).add(float(value))
-    for family, value in NAMED_CUTOFF.findall(raw):
-        found.setdefault(family, set()).add(float(value))
+    for family, values in NAMED_CUTOFF.findall(raw):
+        found.setdefault(family, set()).update(float(v) for v in re.findall(r"\d+", values))
     return {k: frozenset(v) for k, v in found.items()}
 
 
@@ -173,9 +176,12 @@ def threshold_conflict(reg: CanonicalOutcome, rep: CanonicalOutcome) -> str | No
     side may carry extra ones (a restatement in other units, a second cutoff in the same direction): only sets where
     neither contains the other veto. Known trade-off: "< 7% or < 6.5%" vs "< 6.5%" does not veto. A baseline
     qualifier in the other direction ("HbA1c >= 8% at baseline") is keyed apart and cannot mask a "< 8%" switch.
-    Unit conversions with no shared value (LDL < 70 mg/dL vs < 1.8 mmol/L) veto.
+    Cutoffs only in opposite directions (< 7% vs >= 7%) veto. Level lists ("grade 3-4", "PASI 75/90") read every
+    level. Unit conversions with no shared value (LDL < 70 mg/dL vs < 1.8 mmol/L) veto.
     """
     a, b = cutoffs(reg), cutoffs(rep)
+    if a.keys() & DIRECTIONS and b.keys() & DIRECTIONS and not a.keys() & b.keys() & DIRECTIONS:
+        return "different_threshold"
     for family in a.keys() & b.keys():
         if family in ("below", "above"):
             if not (a[family] <= b[family] or b[family] <= a[family]):
