@@ -94,12 +94,27 @@ def test_spend_on_a_failed_extraction_counts_against_the_daily_cap(client, monke
     assert budget.spent_usd == 0.06
 
 
-def test_rate_limit_keys_on_the_proxy_appended_hop_not_a_forged_one(client) -> None:
+def statuses(client, forwarded_for) -> list[int]:
+    return [
+        client.post("/api/audit", data={"identifier": f"NCT{i:08d}"}, headers={"X-Forwarded-For": forwarded_for(i)}).status_code
+        for i in range(11)
+    ]
+
+
+def test_a_forged_leftmost_hop_does_not_dodge_the_limit(client) -> None:
+    assert statuses(client, lambda i: f"203.0.113.{i}, 198.51.100.7, 10.222.42.14, 10.223.245.2") == [200] * 10 + [429]
+
+
+def test_clients_behind_render_load_balancers_get_their_own_buckets(client) -> None:
+    assert statuses(client, lambda i: f"198.51.100.{100 + i}, 10.222.42.14, 10.223.245.2") == [200] * 11
+
+
+def test_the_edge_client_ip_header_wins(client) -> None:
     codes = [
         client.post(
             "/api/audit",
             data={"identifier": f"NCT{i:08d}"},
-            headers={"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.99"},
+            headers={"True-Client-IP": "192.0.2.50", "X-Forwarded-For": f"198.51.100.{200 + i}"},
         ).status_code
         for i in range(11)
     ]

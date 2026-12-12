@@ -1,3 +1,4 @@
+import ipaddress
 import os
 import threading
 from collections import OrderedDict
@@ -122,12 +123,35 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="TrialGuard", lifespan=lifespan)
 
 
+PROXY_NETS = tuple(
+    ipaddress.ip_network(n)
+    for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10")
+)
+
+
+def is_proxy_hop(hop: str) -> bool:
+    try:
+        address = ipaddress.ip_address(hop)
+    except ValueError:
+        return False
+    return any(address in net for net in PROXY_NETS)
+
+
 def peer_ip(request: Request) -> str:
-    """The client as Render's proxy saw it: the last X-Forwarded-For hop, which a client cannot forge."""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+    """The client as Render's edge saw it.
+
+    The edge sets True-Client-IP / CF-Connecting-IP and overwrites any client copy. Without them, the rightmost
+    X-Forwarded-For hop that is not an internal load balancer: hops to its left are client-supplied and forgeable.
+    """
+    for header in ("true-client-ip", "cf-connecting-ip"):
+        if value := request.headers.get(header, "").strip():
+            return value
+    hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    for hop in reversed(hops):
+        if not is_proxy_hop(hop):
+            return hop
     if hops:
-        return hops[-1]
+        return hops[0]
     return request.client.host if request.client else "unknown"
 
 

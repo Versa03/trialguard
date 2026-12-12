@@ -91,8 +91,10 @@ def build_prompt(registry, paper) -> str:
     )
 
 
-def to_decisions(payload: dict, registry) -> tuple[Decision, ...]:
+def to_decisions(payload: object, registry) -> tuple[Decision, ...]:
     """Raises ValueError on output that does not follow the schema, so the caller retries once."""
+    if not isinstance(payload, dict):
+        raise ValueError("baseline output must be a JSON object")
     judged, new = payload.get("registered"), payload.get("new")
     if not isinstance(judged, list) or not isinstance(new, list):
         raise ValueError("baseline output needs 'registered' and 'new' lists")

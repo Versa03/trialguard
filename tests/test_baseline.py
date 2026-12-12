@@ -43,6 +43,8 @@ from trialguard.models import Paper, ResolvedIds, Usage
     "payload",
     [
         {},
+        [],
+        "registered",
         {"registered": [], "new": []},
         {"registered": [{"id": "P1", "category": "NEW_PRIMARY"}], "new": []},
         {"registered": [{"id": "P1", "category": "MATCHED_EXACT"}], "new": ["nausea"]},
