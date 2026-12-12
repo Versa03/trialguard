@@ -27,6 +27,7 @@ const CATEGORY_LABEL = {
 
 const SOURCE_LABEL = {
   oa_xml: "open-access XML full text",
+  author_manuscript: "PMC author manuscript full text",
   pdf: "PDF full text",
   abstract_only: "abstract only",
 };

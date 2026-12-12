@@ -168,7 +168,8 @@ async def remember_client_ip(request: Request, call_next):
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok"}
+    commit = os.environ.get("RENDER_GIT_COMMIT", "").strip()
+    return {"status": "ok", "commit": commit[:7] if commit else "unknown"}
 
 
 @app.post("/api/audit")
