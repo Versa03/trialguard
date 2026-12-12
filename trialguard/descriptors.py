@@ -41,12 +41,17 @@ ALIASES = {
 FILLER = frozenset(
     {"baseline", "mean", "median", "sd", "iqr", "range", "n", "no", "number", "year", "yr", "yrs", "y", "hour", "hr",
      "hrs", "minute", "mins", "kg", "g", "cm", "m", "m2", "kgm", "lb", "lbs", "pound", "kilogram", "centimeter",
-     "centimetre", "meter", "metre", "percent", "min", "max", "participant", "patient", "subject", "athlete", "value",
-     "data", "male", "female", "men", "women", "total", "characteristic", "unit", "collected", "measured", "in", "of",
-     "at", "the"}
+     "centimetre", "meter", "metre", "percent", "min", "max", "minmax", "participant", "patient", "subject", "athlete",
+     "value", "data", "male", "female", "men", "women", "total", "characteristic", "unit", "collected", "measured",
+     "in", "of", "at", "the"}
 )
 TIME_UNITS = frozenset({"hour", "hr", "hrs", "minute", "min", "mins", "year", "yr", "yrs", "y"})
 TIME_NOUNS = frozenset({"time", "duration"})
+MEASURE_UNITS = TIME_UNITS | frozenset(
+    {"kg", "g", "mg", "ug", "cm", "m", "mm", "m2", "kgm", "lb", "lbs", "bpm", "mmhg", "dl", "ml", "l", "kcal", "iu",
+     "second", "sec"}
+)
+PAREN_CONTENT = re.compile(r"\(([^)]+)\)")
 GENERIC_CATEGORIES = frozenset(
     {"other", "none", "unknown", "total", "missing", "yes", "no", "normal", "abnormal", "low", "high", "mild",
      "moderate", "severe", "primary", "secondary", "tertiary", "stage", "grade", "class", "group", "category",
@@ -97,14 +102,28 @@ SECTION_TITLE = re.compile(
     r"\b(?:baseline (?:characteristics|data|demographics)|(?:demographic|participant|patient|subject) characteristics|"
     r"characteristics of (?:the )?(?:participants|patients|subjects|study (?:population|sample)))\b"
 )
-# A single paragraph inside Results/Methods that explicitly presents baseline/demographic sample data (never comparison/attrition).
+# A single paragraph inside Results/Methods that explicitly presents baseline/demographic sample data (never comparison/attrition/events).
 DEMOGRAPHIC_PARA = re.compile(
-    r"\b(?:baseline|demographic|participant|patient|subject)s?(?: and [a-z]+)* (?:characteristics?|data|demographics?)\b"
+    r"\b(?:baseline|demographic|socio ?demographic)(?: and [a-z]+)* (?:characteristics?|characteristic data|demographics?)\b"
+    r"|\b(?:participant|patient|subject)s?(?: and [a-z]+)* characteristics?\b"
     r"|\bdemographics?\b"
 )
 NOT_BASELINE_PARA = re.compile(
     r"\b(?:similar|comparable|differ(?:ence|ed|ing)?|dropouts?|withdr[ae]w\w*|lost|loss|follow ?up|adverse|"
-    r"efficacy|safety|outcome|endpoint)\b"
+    r"efficacy|safety|outcomes?|endpoints?|responded|responders?|responses?|remissions?|hospitali[sz]ed|"
+    r"hospitali[sz]ation|relapsed?|achieved?|achieve|occurred|developed|experienced|treatment|placebo|"
+    r"significant(?:ly)?|mortality|survival|died|deaths?|improved?|improvements?|events?|favo[u]?rabl[ey]|"
+    r"complications?|recurrence|progression|toxicity)\b"
+)
+_SEX_COMPOSITION = re.compile(
+    r"\b(?:were|was|are|is)\s+(?:the\s+other\s+)?(?:\d+(?:\.\d+)?%?\s+)?(?:male|female|men|women)\b"
+    r"|\b\d+(?:\.\d+)?%?\s+(?:of\s+(?:the\s+)?(?:participants?|patients?|subjects?|athletes?|sample|cohort)\s+)?(?:were|was|are|is)\s+(?:male|female|men|women)\b"
+    r"|\b(?:male|female|men|women)\b.*\b(?:were\s+)?(?:included|enrol?led|recruited|randomi[sz]ed|participated|studied|analy[sz]ed|evaluated)\b"
+    r"|\b(?:included|enrol?led|recruited|randomi[sz]ed|participated|comprised|consisted\s+of)\b.*\b(?:male|female|men|women)\b"
+)
+_AGE_COMPOSITION = re.compile(
+    r"\b(?:mean|median|average)\b[^.;]*\bage\b[^.;]*\b(?:was|were|is)\s+\d"
+    r"|\bage\b\s+(?:was|were|is)\s+\d"
 )
 ROW_SPLIT = re.compile(r"(?<!\\)\|")
 SENTENCE_SPLIT = re.compile(r"(?<=[.;])\s+")
@@ -112,11 +131,17 @@ SENTENCE_SPLIT = re.compile(r"(?<=[.;])\s+")
 
 def _plain(text: str) -> str:
     """Lowercase words only, aliases folded. Bracketed words are kept: "Weight (at week 12)" is not "Weight"."""
-    text = re.sub(r"[^a-z0-9]+", " ", text.lower())
+    text = re.sub(r"\bmin\s*[-/]\s*max\b", "minmax", text.lower())
+    text = re.sub(r"[^a-z0-9]+", " ", text)
     text = f" {text.strip()} "
     for phrase, term in ALIASES.items():
         text = text.replace(f" {phrase} ", f" {term} ")
     return text.strip()
+
+
+def _time_units(words: frozenset[str]) -> frozenset[str]:
+    units = words & TIME_UNITS
+    return units - {"min"} if "max" in words else units
 
 
 def _words(text: str) -> frozenset[str]:
@@ -178,12 +203,25 @@ def is_baseline_descriptor(outcome: RegisteredOutcome) -> bool:
     return core <= FIXED_TERMS
 
 
+def _parsed_rows(table: str) -> list[tuple[int, bool, list[str]]]:
+    """Return (first_cell_indent, has_bullet, stripped_cells) for each pipe row."""
+    parsed: list[tuple[int, bool, list[str]]] = []
+    for line in table.splitlines():
+        if not line.lstrip().startswith("|"):
+            continue
+        raw_cells = ROW_SPLIT.split(line.strip().strip("|"))
+        raw_c0 = raw_cells[0] if raw_cells else ""
+        indent = len(raw_c0) - len(raw_c0.lstrip())
+        bullet = bool(re.match(r"^\s*[-*•–—]\s+", raw_c0))
+        cells = [c.strip() for c in raw_cells]
+        if bullet and cells:
+            cells[0] = re.sub(r"^[-*•–—]\s+", "", cells[0]).strip()
+        parsed.append((indent, bullet, cells))
+    return parsed
+
+
 def _rows(table: str) -> list[list[str]]:
-    return [
-        [cell.strip() for cell in ROW_SPLIT.split(line.strip().strip("|"))]
-        for line in table.splitlines()
-        if line.lstrip().startswith("|")
-    ]
+    return [cells for _, _, cells in _parsed_rows(table)]
 
 
 def _caption(table: str) -> str:
@@ -221,37 +259,89 @@ def _matches_row(reg_measure: str, row_label: str) -> bool:
         return True
     reg_words = _words(reg_measure)
     row_words = _words(row_label)
-    if row_words & TIME_UNITS and (reg_core - TIME_NOUNS) == row_core:
+    if _time_units(row_words) and (reg_core - TIME_NOUNS) == row_core:
         return True
-    if reg_words & TIME_UNITS and (row_core - TIME_NOUNS) == reg_core:
+    if _time_units(reg_words) and (row_core - TIME_NOUNS) == reg_core:
         return True
     return False
 
 
-def _categorical_blocks(rows: list[list[str]]) -> list[list[str]]:
-    """Sub-row labels grouped under categorical header rows whose value cells are empty."""
-    blocks: list[list[str]] = []
-    current: list[str] | None = None
-    for row in rows[1:]:
-        if not row or not row[0].strip():
-            current = None
+def _has_unit_or_descriptor(label: str) -> bool:
+    for group in PAREN_CONTENT.findall(label):
+        g_words = _words(group)
+        if _time_units(g_words) or (g_words & (MEASURE_UNITS - {"min"})):
+            return True
+    core = _label_core(label)
+    return bool(core and core <= DESCRIPTOR_TERMS)
+
+
+def _is_block_continuation(
+    cells: list[str], indent: int, bullet: bool, header_indent: int, meta: dict[str, bool | None]
+) -> bool:
+    vals = " ".join(cells[1:])
+    if "±" in vals or "+/-" in vals or _has_unit_or_descriptor(cells[0]):
+        return False
+    has_pct = "%" in vals
+    if meta["sub_indented"] is None:
+        meta["sub_indented"] = bullet or (indent >= header_indent + 2)
+        meta["has_pct"] = has_pct
+        meta["has_num_only"] = bool(re.fullmatch(r"[\d,\s/]+", vals))
+        return True
+    if meta["sub_indented"] and not (bullet or indent >= header_indent + 2):
+        return False
+    if meta["has_pct"] and not has_pct and re.search(r"\d", vals):
+        return False
+    if not meta["has_pct"] and has_pct:
+        return False
+    if meta["has_num_only"] and re.search(r"[.()]", vals):
+        return False
+    return True
+
+
+def _categorical_blocks(table: str) -> list[tuple[str, list[str]]]:
+    """(header, sub-row labels) grouped under empty-value header rows until non-category rows resume."""
+    blocks: list[tuple[str, list[str]]] = []
+    header: str | None = None
+    header_indent = 0
+    current: list[str] = []
+    meta: dict[str, bool | None] = {"sub_indented": None, "has_pct": None, "has_num_only": None}
+    for indent, bullet, cells in _parsed_rows(table)[1:]:
+        if not cells or not cells[0]:
+            if header and len(current) >= 2:
+                blocks.append((header, current))
+            header, current = None, []
             continue
-        if all(not cell.strip() for cell in row[1:]):
-            if current and len(current) >= 2:
-                blocks.append(current)
-            current = [] if not (_words(row[0]) & EFFECT_WORDS) else None
-        elif current is not None:
-            current.append(row[0])
-    if current and len(current) >= 2:
-        blocks.append(current)
+        if all(not cell for cell in cells[1:]):
+            if header and len(current) >= 2:
+                blocks.append((header, current))
+            if _words(cells[0]) & EFFECT_WORDS:
+                header, current = None, []
+            else:
+                header, header_indent, current = cells[0], indent, []
+                meta = {"sub_indented": None, "has_pct": None, "has_num_only": None}
+        elif header is not None:
+            if _is_block_continuation(cells, indent, bullet, header_indent, meta):
+                current.append(cells[0])
+            else:
+                if len(current) >= 2:
+                    blocks.append((header, current))
+                header, current = None, []
+    if header and len(current) >= 2:
+        blocks.append((header, current))
     return blocks
 
 
-def _matches_categorical_block(outcome: RegisteredOutcome, rows: list[list[str]]) -> bool:
+def _matches_categorical_block(outcome: RegisteredOutcome, table: str) -> bool:
     if not outcome.description.strip():
         return False
+    measure_core = _core(outcome.measure)
+    if not measure_core:
+        return False
     desc_words = _words(outcome.description)
-    for block in _categorical_blocks(rows):
+    for header, block in _categorical_blocks(table):
+        header_core = _core(header)
+        if not ((header_core & measure_core) - GENERIC_CATEGORIES):
+            continue
         if any(_words(label) & EFFECT_WORDS for label in block):
             continue
         matched = sum(
@@ -268,7 +358,7 @@ def _in_table(outcome: RegisteredOutcome, table: str) -> bool:
     rows = _rows(table)
     if any(row and row[0] and _matches_row(outcome.measure, row[0]) for row in rows[1:]):
         return True
-    return _matches_categorical_block(outcome, rows)
+    return _matches_categorical_block(outcome, table)
 
 
 def _sentence_matches(core: frozenset[str], sentence: str) -> bool:
@@ -280,8 +370,21 @@ def _sentence_matches(core: frozenset[str], sentence: str) -> bool:
     return core == frozenset({"sex"}) and bool(words & {"male", "man", "men"}) and bool(words & {"female", "woman", "women"})
 
 
+def _demographic_sentence_matches(core: frozenset[str], sentence: str) -> bool:
+    if not _sentence_matches(core, sentence):
+        return False
+    plain = _plain(sentence)
+    if NOT_BASELINE_PARA.search(plain):
+        return False
+    if core == frozenset({"sex"}):
+        return bool(_SEX_COMPOSITION.search(plain))
+    if core == frozenset({"age"}):
+        return bool(_AGE_COMPOSITION.search(plain))
+    return False
+
+
 def _in_section(core: frozenset[str], paper: Paper) -> bool:
-    """A baseline-titled section (or demographic paragraph for fixed traits) stating the value with no outcome wording."""
+    """A baseline-titled section (or demographic composition paragraph for sex/age) with no outcome wording."""
     for section in paper.sections:
         if section.name == "table":
             continue
@@ -289,11 +392,11 @@ def _in_section(core: frozenset[str], paper: Paper) -> bool:
         if len(title) <= 80 and SECTION_TITLE.search(_plain(title)):
             if any(_sentence_matches(core, s) for s in SENTENCE_SPLIT.split(body)):
                 return True
-        if core <= FIXED_TERMS:
+        if core <= {"sex", "age"}:
             for para in section.text.split("\n\n"):
                 plain_para = _plain(para)
                 if DEMOGRAPHIC_PARA.search(plain_para) and not NOT_BASELINE_PARA.search(plain_para):
-                    if any(_sentence_matches(core, s) for s in SENTENCE_SPLIT.split(para)):
+                    if any(_demographic_sentence_matches(core, s) for s in SENTENCE_SPLIT.split(para)):
                         return True
     return False
 
