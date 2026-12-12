@@ -77,3 +77,37 @@ def test_daily_cap_returns_503_but_cached_results_still_serve(client, monkeypatc
     monkeypatch.setattr(app_module, "budget", DailyBudget(cap_usd=0.0015))
     codes = [client.post("/api/audit", data={"identifier": i}).status_code for i in ("NCT1", "NCT2", "NCT3", "nct1")]
     assert codes == [200, 200, 503, 200]
+
+
+def test_spend_on_a_failed_extraction_counts_against_the_daily_cap(client, monkeypatch) -> None:
+    from trialguard.extract import ExtractionError
+    from trialguard.models import Usage
+
+    budget = DailyBudget(cap_usd=1.0)
+    monkeypatch.setattr(app_module, "budget", budget)
+
+    def failing(identifier, *, client, llm, embedder, pdf=None):
+        raise ExtractionError("bad output twice", Usage(usd=0.06))
+
+    monkeypatch.setattr(app_module, "audit", failing)
+    assert client.post("/api/audit", data={"identifier": "NCT00000009"}).status_code == 502
+    assert budget.spent_usd == 0.06
+
+
+def test_rate_limit_keys_on_the_proxy_appended_hop_not_a_forged_one(client) -> None:
+    codes = [
+        client.post(
+            "/api/audit",
+            data={"identifier": f"NCT{i:08d}"},
+            headers={"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.99"},
+        ).status_code
+        for i in range(11)
+    ]
+    assert codes == [200] * 10 + [429]
+
+
+def test_oversized_pdf_is_rejected_before_any_work(client, fake_pipeline, monkeypatch) -> None:
+    monkeypatch.setattr(app_module, "MAX_PDF_BYTES", 10)
+    response = client.post("/api/audit", data={"identifier": "NCT1"}, files={"pdf": ("p.pdf", b"x" * 11, "application/pdf")})
+    assert response.status_code == 413
+    assert fake_pipeline == []
