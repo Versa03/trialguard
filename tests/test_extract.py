@@ -452,6 +452,17 @@ def test_build_prompt_covers_recall_edge_cases() -> None:
     assert '"table"' in prompt or '"other"' in prompt
 
 
+def test_build_prompt_excludes_baseline_and_screening_characteristics() -> None:
+    prompt = build_prompt(make_paper())
+    assert "Do NOT extract baseline or demographic characteristics" in prompt
+    assert "eligibility, inclusion/exclusion criteria, or screening values" in prompt
+    assert "in the trial's population description, not in its outcomes" in prompt
+    assert "PCOS phenotype" in prompt
+    assert "number of oocytes retrieved" in prompt
+    assert "List each distinct outcome once" in prompt
+    assert "Prefer the methods or the results over a table row" in prompt
+
+
 def test_build_prompt_skips_references_section() -> None:
     paper = Paper(
         source="oa_xml",
