@@ -777,3 +777,42 @@ def test_fetch_abstract_returns_none_for_non_json_200():
 
     ids = ResolvedIds(nct_id="NCT1", pmid="37340371")
     assert fetch_abstract(ids, _client(handler)) is None
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        "Statistical Analysis Plan",
+        "statistical analysis plan are available at NEJM.org.",
+        "protocol amendment increased enrollment to 900 patients.",
+        "clinical study protocol (available at NEJM.org).",
+    ],
+)
+def test_parse_pdf_keeps_article_pages_that_mention_protocol_documents(opening):
+    filler = (
+        "Participants attended clinics every three months and completed "
+        "structured questionnaires about adherence and sexual behaviour. "
+    ) * 4
+    page1 = [
+        ("text", 50, 60, 12, True, "Methods"),
+        ("text", 50, 80, 9, False, "We enrolled adults in a multicentre trial."),
+        ("text", 50, 92, 9, False, filler),
+        ("text", 50, 104, 9, False, filler),
+    ]
+    page2 = [
+        ("text", 50, 60, 9, False, opening),
+        ("text", 50, 80, 12, True, "Results"),
+        ("text", 50, 92, 9, False, "Response was 58% in the drug arm."),
+        ("text", 50, 104, 9, False, filler),
+    ]
+    paper = parse_pdf(_make_pdf([page1, page2]))
+    assert "Response was 58% in the drug arm." in paper.text
+
+
+def test_paper_parse_error_reason_reaches_the_api_message():
+    from trialguard.app import error_for
+    from trialguard.paper import PaperParseError
+
+    status, message = error_for(PaperParseError("no article pages; PDF is supplementary material only"))
+    assert status == 422
+    assert "supplementary material only" in message

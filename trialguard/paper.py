@@ -397,26 +397,10 @@ _SUPPLEMENT_PAGE_RES = (
     re.compile(r"^\s*protocol for:\s", re.IGNORECASE | re.MULTILINE),
     re.compile(r"^\s*supplement to:\s", re.IGNORECASE | re.MULTILINE),
 )
-_SUPPLEMENT_TITLE_RE = re.compile(
-    r"^\s*(?:clinical study protocol|protocol amendment|statistical analysis plan)\b",
-    re.IGNORECASE,
-)
-_SUPPLEMENT_HEAD_LINES = 5
 
 
 def _supplement_page(text: str) -> bool:
-    if any(r.search(text) for r in _SUPPLEMENT_PAGE_RES):
-        return True
-    seen = 0
-    for line in text.splitlines():
-        if not line.strip():
-            continue
-        seen += 1
-        if seen > _SUPPLEMENT_HEAD_LINES:
-            return False
-        if _SUPPLEMENT_TITLE_RE.match(line):
-            return True
-    return False
+    return any(r.search(text) for r in _SUPPLEMENT_PAGE_RES)
 
 
 def _supplement_start(texts: list[str]) -> int | None:
