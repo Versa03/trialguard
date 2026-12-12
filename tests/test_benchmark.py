@@ -1562,3 +1562,486 @@ def test_trial_stability_uses_the_coarse_prediction_for_compare_trials(
         embedder=None,
     )
     assert result["metrics"]["trial_stability"] == 1.0
+
+
+# --- full-text selection -------------------------------------------------
+
+
+def _papers_dir(tmp_path: Path, ncts: list[str]) -> Path:
+    papers = tmp_path / "papers"
+    papers.mkdir(exist_ok=True)
+    for nct in ncts:
+        (papers / f"{nct}.pdf").write_bytes(b"%PDF-1.4 test")
+    return papers
+
+
+def test_full_text_keeps_oa_and_pdf_trials_and_reports_sources(tmp_path: Path) -> None:
+    _write_gold(
+        tmp_path,
+        [
+            _trial_row("NCT1", open_access="1"),
+            _trial_row("NCT2", open_access="0"),
+            _trial_row("NCT3", open_access="0"),
+        ],
+        [
+            _outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT"),
+            _outcome_row("NCT2", "P1", "primary", "MATCHED_EXACT"),
+            _outcome_row("NCT3", "P1", "primary", "MATCHED_EXACT"),
+        ],
+    )
+    papers = _papers_dir(tmp_path, ["NCT2"])
+    config = runner.Config(
+        split="dev", full_text=True, papers_dir=papers, bench_dir=tmp_path
+    )
+    selected = runner._select_trials(config, runner._read_csv(
+        tmp_path / "gold_trials.csv", runner.TRIALS_COLUMNS
+    ))
+    assert [trial["nct_id"] for trial in selected] == ["NCT1", "NCT2"]
+
+    seen: dict[str, bytes | None] = {}
+
+    def fake(nct, *, client, llm, embedder, pdf=None):
+        seen[nct] = pdf
+        return _result(
+            nct,
+            [_decision("MATCHED_EXACT", "P1")],
+            discrepant=False,
+            source="pdf" if nct == "NCT2" else "oa_xml",
+        )
+
+    result = runner.run(
+        runner.Config(
+            split="dev",
+            full_text=True,
+            papers_dir=papers,
+            bench_dir=tmp_path,
+            out=tmp_path / "out.json",
+        ),
+        audit_fn=fake,
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    assert seen == {"NCT1": None, "NCT2": b"%PDF-1.4 test"}
+    assert result["n_trials"] == 2
+    assert result["config"]["full_text"] is True
+    assert result["paper_sources"]["scored"] == {"oa_xml": 1, "pdf": 1}
+    assert result["paper_sources"]["n_no_full_text"] == 1
+    assert result["paper_sources"]["no_full_text"] == ["NCT3"]
+    assert runner.default_out(runner.Config(split="dev", full_text=True)).name == (
+        "dev-fulltext.json"
+    )
+
+
+def test_oa_only_selection_ignores_local_pdfs(tmp_path: Path) -> None:
+    trials = [
+        _trial_row("NCT1", open_access="1"),
+        _trial_row("NCT2", open_access="0"),
+    ]
+    _write_gold(
+        tmp_path,
+        trials,
+        [
+            _outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT"),
+            _outcome_row("NCT2", "P1", "primary", "MATCHED_EXACT"),
+        ],
+    )
+    papers = _papers_dir(tmp_path, ["NCT2"])
+    selected = runner._select_trials(
+        runner.Config(split="dev", oa_only=True, papers_dir=papers), trials
+    )
+    assert [trial["nct_id"] for trial in selected] == ["NCT1"]
+
+
+def test_open_access_text_wins_over_a_local_pdf(tmp_path: Path) -> None:
+    # NCT01673867-shaped: open access *and* a local PDF (a supplement). The OA text
+    # must be audited and the PDF never passed; a non-OA trial still uses its PDF.
+    _write_gold(
+        tmp_path,
+        [
+            _trial_row("NCT1", open_access="1", source="compare"),
+            _trial_row("NCT2", open_access="0", source="compare"),
+        ],
+        [
+            _outcome_row("NCT1", "P1", "primary", "REPORTED"),
+            _outcome_row("NCT2", "P1", "primary", "REPORTED"),
+        ],
+    )
+    papers = _papers_dir(tmp_path, ["NCT1", "NCT2"])
+    config = runner.Config(
+        split="dev", full_text=True, papers_dir=papers, bench_dir=tmp_path
+    )
+    trials = runner._read_csv(tmp_path / "gold_trials.csv", runner.TRIALS_COLUMNS)
+    assert [trial["nct_id"] for trial in runner._select_trials(config, trials)] == [
+        "NCT1",
+        "NCT2",
+    ]
+    # The plan line and the run share one rule: NCT1 is "oa", NCT2 is "pdf".
+    line = runner.plan_line(config, trials)
+    assert "trials=2" in line
+    assert "oa=1" in line
+    assert "pdf=1" in line
+
+    seen: dict[str, bytes | None] = {}
+
+    def fake(nct, *, client, llm, embedder, pdf=None):
+        seen[nct] = pdf
+        return _result(
+            nct,
+            [_decision("MATCHED_EXACT", "P1")],
+            discrepant=False,
+            source="oa_xml" if nct == "NCT1" else "pdf",
+        )
+
+    result = runner.run(
+        runner.Config(
+            split="dev",
+            full_text=True,
+            papers_dir=papers,
+            bench_dir=tmp_path,
+            out=tmp_path / "out.json",
+        ),
+        audit_fn=fake,
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    assert seen == {"NCT1": None, "NCT2": b"%PDF-1.4 test"}
+    assert result["paper_sources"]["scored"] == {"oa_xml": 1, "pdf": 1}
+    assert result["n_trials"] == 2
+
+
+# --- budget cap ----------------------------------------------------------
+
+
+def test_max_usd_stops_launching_new_audits(tmp_path: Path, capsys) -> None:
+    trials = [_trial_row(f"NCT{i}") for i in range(1, 4)]
+    _write_gold(
+        tmp_path,
+        trials,
+        [_outcome_row(f"NCT{i}", "P1", "primary", "MATCHED_EXACT") for i in range(1, 4)],
+    )
+    calls: list[str] = []
+
+    def fake(nct, *, client, llm, embedder, pdf=None):
+        calls.append(nct)
+        return _result(
+            nct,
+            [_decision("MATCHED_EXACT", "P1")],
+            discrepant=False,
+            usage=Usage(input_tokens=10, output_tokens=5, usd=0.01),
+        )
+
+    result = runner.run(
+        runner.Config(
+            split="dev",
+            runs=1,
+            max_usd=0.015,
+            out=tmp_path / "out.json",
+            bench_dir=tmp_path,
+        ),
+        audit_fn=fake,
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    assert calls == ["NCT1", "NCT2"]
+    assert result["n_trials"] == 2
+    budget = result["budget"]
+    assert budget["stopped"] is True
+    assert budget["stopped_at_nct"] == "NCT3"
+    assert budget["spent_usd"] == pytest.approx(0.02)
+    assert budget["n_trials_run"] == 2
+    assert budget["n_trials_not_run"] == 1
+
+    runner.print_markdown(result)
+    # The report says the cap stopped the run.
+    assert "Stopped launching new audits" in capsys.readouterr().out
+
+
+def test_max_usd_not_reached_does_not_stop(tmp_path: Path) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1")],
+        [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")],
+    )
+    result = runner.run(
+        runner.Config(
+            split="dev",
+            max_usd=1.0,
+            out=tmp_path / "out.json",
+            bench_dir=tmp_path,
+        ),
+        audit_fn=lambda nct, *, client, llm, embedder, pdf=None: _result(
+            nct, [_decision("MATCHED_EXACT", "P1")], discrepant=False
+        ),
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    assert result["budget"]["stopped"] is False
+    assert result["budget"]["n_trials_not_run"] == 0
+
+
+def test_budget_stop_names_the_trial_and_lists_trials_not_run(
+    tmp_path: Path, capsys
+) -> None:
+    trials = [_trial_row(f"NCT{i}") for i in range(1, 4)]
+    _write_gold(
+        tmp_path,
+        trials,
+        [_outcome_row(f"NCT{i}", "P1", "primary", "MATCHED_EXACT") for i in range(1, 4)],
+    )
+
+    def fake(nct, *, client, llm, embedder, pdf=None):
+        return _result(
+            nct,
+            [_decision("MATCHED_EXACT", "P1")],
+            discrepant=False,
+            usage=Usage(input_tokens=10, output_tokens=5, usd=0.01),
+        )
+
+    result = runner.run(
+        runner.Config(
+            split="dev",
+            runs=1,
+            max_usd=0.015,
+            out=tmp_path / "out.json",
+            bench_dir=tmp_path,
+        ),
+        audit_fn=fake,
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    saved = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert saved["budget"]["stopped"] is True
+    assert saved["budget"]["stopped_at_nct"] == "NCT3"
+    assert saved["budget"]["trials_not_run"] == ["NCT3"]
+
+    runner.print_markdown(result)
+    out = capsys.readouterr().out
+    assert "before NCT3" in out
+    assert "Trials not run: NCT3" in out
+
+
+# --- report content ------------------------------------------------------
+
+
+def test_five_run_stability_block_reports_trials_and_decisions(tmp_path: Path) -> None:
+    trials = [_trial_row(f"NCT{i}") for i in range(1, 4)]
+    _write_gold(
+        tmp_path,
+        trials,
+        [_outcome_row(f"NCT{i}", "P1", "primary", "MATCHED_EXACT") for i in range(1, 4)],
+    )
+    state = {"n": 0}
+
+    def fake(nct, *, client, llm, embedder, pdf=None):
+        if nct != "NCT1":
+            return _result(nct, [_decision("MATCHED_EXACT", "P1")], discrepant=False)
+        state["n"] += 1
+        category = "MATCHED_EXACT" if state["n"] % 2 else "MISSING_PRIMARY"
+        return _result(nct, [_decision(category, "P1")], discrepant=False)
+
+    result = runner.run(
+        runner.Config(
+            split="dev", runs=5, out=tmp_path / "out.json", bench_dir=tmp_path
+        ),
+        audit_fn=fake,
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    stability = result["stability"]
+    assert stability["runs"] == 5
+    # Three trials keep one registered-outcome key each; one flips -> 2/3 stable.
+    assert stability["outcome_decisions"] == pytest.approx(2 / 3)
+    assert stability["trials"] == 1.0
+
+
+def test_missing_outcome_detection_lists_both_categories(tmp_path: Path) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", source="compare")],
+        [
+            _outcome_row("NCT1", "P1", "primary", "REPORTED"),
+            _outcome_row("NCT1", "S1", "secondary", "MISSING_SECONDARY"),
+        ],
+    )
+    result = runner.run(
+        runner.Config(split="dev", out=tmp_path / "out.json", bench_dir=tmp_path),
+        audit_fn=lambda nct, *, client, llm, embedder, pdf=None: _result(
+            nct,
+            [_decision("MATCHED_EXACT", "P1"), _decision("MISSING_SECONDARY", "S1")],
+            discrepant=False,
+        ),
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    missing = result["metrics"]["missing_outcomes"]
+    assert missing["MISSING_SECONDARY"]["f1"] == pytest.approx(1.0)
+    assert missing["MISSING_PRIMARY"] == {
+        "precision": None,
+        "recall": None,
+        "f1": None,
+        "support": 0,
+        "predicted": 0,
+    }
+
+
+def test_plan_only_prints_the_plan_and_never_audits(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", open_access="1"), _trial_row("NCT2", open_access="0")],
+        [
+            _outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT"),
+            _outcome_row("NCT2", "P1", "primary", "MATCHED_EXACT"),
+        ],
+        write_hash=True,
+    )
+    papers = _papers_dir(tmp_path, ["NCT2"])
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.delenv("TRIALGUARD_LLM_API_KEY", raising=False)
+    calls: list[str] = []
+
+    rc = runner.main(
+        [
+            "--split",
+            "all",
+            "--full-text",
+            "--runs",
+            "5",
+            "--plan-only",
+            "--bench-dir",
+            str(tmp_path),
+            "--papers-dir",
+            str(papers),
+        ],
+        audit_fn=lambda nct, **kwargs: calls.append(nct),
+    )
+    assert rc == 0
+    assert calls == []
+    out = capsys.readouterr().out
+    assert out.startswith("PLAN: ")
+    assert "trials=2" in out
+    assert "runs=5" in out
+    assert "audits=10" in out
+    assert "oa=1" in out
+    assert "pdf=1" in out
+    assert "excluded_no_full_text=0" in out
+
+
+def test_plan_only_still_verifies_the_split_fingerprint(
+    tmp_path: Path, capsys
+) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1")],
+        [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")],
+    )
+    (tmp_path / "split.sha256").write_text("0" * 64 + "\n", encoding="utf-8")
+
+    with pytest.raises(runner.HoldoutLocked, match="fingerprint mismatch"):
+        runner.validate_config(
+            runner.Config(split="dev", plan_only=True, bench_dir=tmp_path)
+        )
+
+    assert (
+        runner.main(["--split", "dev", "--plan-only", "--bench-dir", str(tmp_path)])
+        == 2
+    )
+    captured = capsys.readouterr()
+    assert "fingerprint mismatch" in captured.err
+    assert "PLAN:" not in captured.out
+
+
+def test_run_refuses_plan_only_instead_of_auditing_the_holdout(
+    tmp_path: Path,
+) -> None:
+    # run(..., plan_only=True) must never audit: on the PR head it ran the holdout
+    # because validate_config skipped the hash check for plan_only.
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", split="holdout")],
+        [_outcome_row("NCT1", "P1", "primary", "MATCHED_EXACT")],
+        write_hash=True,
+    )
+    calls: list[str] = []
+
+    with pytest.raises(ValueError, match="plan_only"):
+        runner.run(
+            runner.Config(
+                split="holdout",
+                plan_only=True,
+                out=tmp_path / "peek.json",
+                bench_dir=tmp_path,
+            ),
+            audit_fn=lambda nct, **kwargs: calls.append(nct),
+            client=None,
+            llm=None,
+            embedder=None,
+        )
+    assert calls == []
+    assert not (tmp_path / "peek.json").exists()
+    assert not (tmp_path / "results" / "HOLDOUT_LOCK").exists()
+
+
+def test_compare_prints_two_result_files_side_by_side(tmp_path: Path, capsys) -> None:
+    path_a = tmp_path / "trialguard.json"
+    path_b = tmp_path / "baseline.json"
+    path_a.write_text(
+        json.dumps({"n_trials": 3, "metrics": {"outcome": {"macro_f1": 0.5}}}),
+        encoding="utf-8",
+    )
+    path_b.write_text(json.dumps({"n_trials": 2, "metrics": {}}), encoding="utf-8")
+    assert runner.main(["--compare", str(path_a), str(path_b)]) == 0
+    out = capsys.readouterr().out
+    assert "trialguard" in out
+    assert "baseline" in out
+    assert "Outcome macro-F1 | 0.500 | n/a" in out
+    assert "| Trials scored | 3 | 2 |" in out
+
+
+def test_compare_surfaces_selection_and_budget_stop_per_arm(
+    tmp_path: Path, capsys
+) -> None:
+    complete = tmp_path / "trialguard.json"
+    truncated = tmp_path / "baseline.json"
+    complete.write_text(
+        json.dumps(
+            {
+                "n_trials": 3,
+                "budget": {
+                    "n_trials_selected": 3,
+                    "stopped": False,
+                    "n_trials_not_run": 0,
+                },
+                "metrics": {"outcome": {"macro_f1": 0.5}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    truncated.write_text(
+        json.dumps(
+            {
+                "n_trials": 1,
+                "budget": {
+                    "n_trials_selected": 3,
+                    "stopped": True,
+                    "n_trials_not_run": 2,
+                },
+                "metrics": {"outcome": {"macro_f1": 0.9}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert runner.main(["--compare", str(complete), str(truncated)]) == 0
+    out = capsys.readouterr().out
+    assert "| Trials selected | 3 | 3 |" in out
+    assert "| Trials scored | 3 | 1 |" in out
+    assert "| Budget stopped | False | True |" in out
+    assert "| Trials not run | 0 | 2 |" in out
