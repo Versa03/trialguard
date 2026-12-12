@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from datetime import date
 
 import httpx
@@ -15,6 +16,8 @@ EUROPE_PMC_DATALINKS = "https://www.ebi.ac.uk/europepmc/webservices/rest/MED/{pm
 CTGOV_STUDIES = "https://clinicaltrials.gov/api/v2/studies"
 USER_AGENT = "TrialGuard/0.1 (research tool)"
 TIMEOUT = httpx.Timeout(60.0)
+TRANSIENT_STATUSES = frozenset({502, 503, 504})
+TRANSIENT_RETRY_DELAYS = (2.0, 5.0)
 HEADERS = {"User-Agent": USER_AGENT}
 
 _NCT_ID = re.compile(r"^NCT\d{8}$", re.IGNORECASE)
@@ -491,17 +494,23 @@ def _get_study(client: httpx.Client, nct_id: str, params: dict) -> dict:
         raise
 
 
+def _get_once(client: httpx.Client, url: str, params: dict | None) -> httpx.Response:
+    """GET with exactly one retry on timeout; a second timeout propagates."""
+    try:
+        return client.get(url, params=params, timeout=TIMEOUT, headers=HEADERS)
+    except httpx.TimeoutException:
+        return client.get(url, params=params, timeout=TIMEOUT, headers=HEADERS)
+
+
 def _get_json(client: httpx.Client, url: str, params: dict | None = None) -> dict:
-    response: httpx.Response | None = None
-    for attempt in range(2):
-        try:
-            response = client.get(url, params=params, timeout=TIMEOUT, headers=HEADERS)
+    response = _get_once(client, url, params)
+    # Europe PMC and CT.gov answer brief overloads with 502/503/504; one such
+    # reply should not fail the whole audit.
+    for delay in TRANSIENT_RETRY_DELAYS:
+        if response.status_code not in TRANSIENT_STATUSES:
             break
-        except httpx.TimeoutException:
-            if attempt == 1:
-                raise
-    if response is None:  # pragma: no cover - the loop either returns or raises
-        raise httpx.TimeoutException(f"timed out requesting {url}", request=None)
+        time.sleep(delay)
+        response = _get_once(client, url, params)
     if response.status_code != 200:
         raise httpx.HTTPStatusError(
             f"unexpected HTTP {response.status_code} from {url}",

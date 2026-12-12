@@ -14,6 +14,7 @@ import pdfplumber
 import pypdfium2 as pdfium
 
 from trialguard.models import Paper, PaperSection, PaperSource, ResolvedIds
+from trialguard.registry import TRANSIENT_RETRY_DELAYS, TRANSIENT_STATUSES
 
 EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 NCBI_EFETCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
@@ -487,15 +488,26 @@ def abstract_only(abstract: str) -> Paper:
 
 
 def _epmc_get(client: httpx.Client, url: str, **kwargs) -> httpx.Response:
-    """GET Europe PMC with a 60 s timeout and exactly one retry on timeout.
+    """GET Europe PMC with a 60 s timeout, one retry on timeout, and backoff on 502/503/504.
 
     Live ``fullTextXML`` responses routinely take 30-55 s, so one slow attempt
     should not fail the audit. A second timeout propagates to the caller.
     """
-    try:
-        return client.get(url, headers=_HEADERS, timeout=_TIMEOUT, **kwargs)
-    except httpx.TimeoutException:
-        return client.get(url, headers=_HEADERS, timeout=_TIMEOUT, **kwargs)
+    def once() -> httpx.Response:
+        try:
+            return client.get(url, headers=_HEADERS, timeout=_TIMEOUT, **kwargs)
+        except httpx.TimeoutException:
+            return client.get(url, headers=_HEADERS, timeout=_TIMEOUT, **kwargs)
+
+    # A brief 502/503/504 overload is retried; the 500 Europe PMC returns for
+    # author manuscripts is a real answer and is not.
+    response = once()
+    for delay in TRANSIENT_RETRY_DELAYS:
+        if response.status_code not in TRANSIENT_STATUSES:
+            break
+        time.sleep(delay)
+        response = once()
+    return response
 
 
 def _full_text(xml: str, source: PaperSource = "oa_xml") -> Paper | None:

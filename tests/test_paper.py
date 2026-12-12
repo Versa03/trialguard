@@ -870,3 +870,37 @@ def test_paper_parse_error_reason_reaches_the_api_message():
     status, message = error_for(PaperParseError("no article pages; PDF is supplementary material only"))
     assert status == 422
     assert "supplementary material only" in message
+
+
+def test_fetch_oa_paper_retries_a_transient_overload(monkeypatch):
+    sleeps: list[float] = []
+    monkeypatch.setattr("trialguard.paper.time.sleep", sleeps.append)
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "europepmc" not in str(request.url):
+            return httpx.Response(404)  # no NCBI fallback to hide a missing retry
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, text=JATS_XML)
+
+    paper = fetch_oa_paper("PMC4700047", _client(handler))
+    assert paper is not None
+    assert paper.source == "oa_xml"
+    assert len(calls) == 2
+    assert len(sleeps) == 1
+
+
+def test_fetch_oa_paper_does_not_retry_the_author_manuscript_500(monkeypatch):
+    monkeypatch.setattr("trialguard.paper.time.sleep", lambda _s: pytest.fail("500 must not be retried"))
+    epmc_calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "europepmc" in str(request.url):
+            epmc_calls.append(request)
+            return httpx.Response(500)
+        return httpx.Response(404)
+
+    fetch_oa_paper("PMC4700047", _client(handler))
+    assert len(epmc_calls) == 1
