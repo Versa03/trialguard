@@ -743,7 +743,9 @@
    "registered_id": null,
    "reported_index": 2,
    "trace": null,
-   "absorbed": []
+   "absorbed": [
+    16
+   ]
   },
   {
    "category": "NEW_SECONDARY",
@@ -775,7 +777,9 @@
    "registered_id": null,
    "reported_index": 6,
    "trace": null,
-   "absorbed": []
+   "absorbed": [
+    24
+   ]
   },
   {
    "category": "NEW_PRIMARY",
@@ -806,14 +810,6 @@
    "major": false,
    "registered_id": null,
    "reported_index": 15,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 16,
    "trace": null,
    "absorbed": []
   },
@@ -862,14 +858,6 @@
    "major": false,
    "registered_id": null,
    "reported_index": 23,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 24,
    "trace": null,
    "absorbed": []
   },

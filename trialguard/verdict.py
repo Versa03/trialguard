@@ -110,27 +110,6 @@ TIMED_TRIAL = re.compile(
 )
 
 
-# Papers often name the statistical analysis beside the measure ("time 100 m test (Friedman comparison across
-# groups)", "time 100 m test compared to personal best (Group A vs. Personal Record)"). That describes how the
-# outcome was analysed, not a different measure, so restatement comparison drops it. Test names are removed only
-# inside a parenthetical or a comparison clause, so a measure literally named after a test ("Friedman score")
-# keeps its name.
-STATISTICAL_TEST = (
-    r"(?:friedman|wilcoxon|mann[\s-]+whitney|kruskal[\s-]+wallis|ancova|anova|t[\s-]?test|"
-    r"chi[\s-]?squared?|fisher(?:'s)?(?: exact)? test|mcnemar|spearman(?:'s)?(?: rank)? correlation|"
-    r"pearson(?:'s)?(?: rank)? correlation|log[\s-]?rank|kaplan[\s-]?meier|"
-    r"(?:cox|linear|logistic|poisson)(?: proportional hazards)?(?: regression| model))"
-)
-ANALYSIS_PARENTHETICAL = re.compile(
-    rf"\([^()]*\b(?:{STATISTICAL_TEST}|comparisons?|compared|versus|vs)\b[^()]*\)", re.IGNORECASE
-)
-ANALYSIS_CLAUSE = re.compile(
-    rf"\b(?:{STATISTICAL_TEST}\s+)?comparisons? (?:across|between|among|of)\b.*$"
-    r"|\bcompared (?:to|with|against)\b.*$"
-    r"|\bversus\b.*$"
-    r"|\bvs\.?\b.*$",
-    re.IGNORECASE,
-)
 # Restatement compares what was measured, not how it was phrased: "time to complete 100 m swimming test" and
 # "time 100 m test" are one measure. The distance survives as its own tokens, so 50 m and 100 m stay apart.
 DISTANCE_UNIT = {
@@ -142,6 +121,7 @@ COMPARISON_TIMED_TRIAL = re.compile(
     r"\btime trials?\b"
     r"|\btime(?: to complete)?(?: (?:the|a|an))? (?P<num>\d+(?:\.\d+)?) ?"
     r"(?P<unit>km|m|kilometers?|kilometres?|meters?|metres?|yards?|miles?)\b"
+    r"(?: (?:[a-z]+ ){0,2}(?:test|trial|race))?"
 )
 # Words that only say what kind of thing was measured; two reports sharing nothing but these are not one measure.
 GENERIC_MEASURE_TOKENS = frozenset(
@@ -149,10 +129,13 @@ GENERIC_MEASURE_TOKENS = frozenset(
      "value", "values", "result", "results", "measure", "measures", "outcome", "outcomes", "group", "groups"}
 )
 # Dropped as stopwords when matching, but they separate two measures ("pause before shock" vs "pause after
-# shock"), so restatement comparison keeps them.
+# shock", "mortality or stroke" vs "mortality", "rate/cycles" vs "rate/ET"), so restatement comparison keeps them.
 RELATIONAL_WORDS = frozenset(
-    {"before", "after", "during", "with", "without", "prior", "pre", "post", "until", "versus", "vs"}
+    {"before", "after", "during", "with", "without", "prior", "pre", "post", "until", "versus", "vs", "or", "and",
+     "plus", "per", "slash"}
 )
+# A paper may name a word once and leave it out elsewhere; these are the agreed shorter forms.
+AGREED_ELISIONS = re.compile(r"\bovarian (?=stimulation\b)")
 
 
 class Embedder(Protocol):
@@ -285,12 +268,6 @@ def metric_changed(reg: CanonicalOutcome, rep: CanonicalOutcome) -> bool:
     return known_metric(reg) and known_metric(rep) and reg.metric_class is not rep.metric_class
 
 
-def _analysis_free(text: str) -> str:
-    """The measure with the analysis annotation removed; test names only inside a parenthetical or comparison
-    clause, so a measure named after a test is left whole."""
-    return ANALYSIS_CLAUSE.sub(" ", ANALYSIS_PARENTHETICAL.sub(" ", text))
-
-
 def _timed_trial_detail(match: re.Match[str]) -> str:
     if match.group("num") is None:
         return " timedtrial "
@@ -300,15 +277,16 @@ def _timed_trial_detail(match: re.Match[str]) -> str:
 def _comparison_words(o: CanonicalOutcome) -> tuple[str, ...]:
     """Ordered content words for deciding whether two reports state the same measure.
 
-    The raw text is used because canonicalisation drops parentheses, and the analysis annotation lives there.
+    Read from the canonical text, so registry acronyms are expanded, with the analysis annotation already removed.
     """
-    text = canon._canonical_text(_analysis_free(o.raw))
-    text = COMPARISON_TIMED_TRIAL.sub(_timed_trial_detail, text)
+    text = COMPARISON_TIMED_TRIAL.sub(_timed_trial_detail, o.restatement_text or o.text)
+    text = AGREED_ELISIONS.sub("", text)
     stop = canon._stopwords() - RELATIONAL_WORDS
+    framing = FRAMING_TOKENS - RELATIONAL_WORDS
     return tuple(
         word
         for word in (canon._singular(token) for token in matching_text(text).split())
-        if word and word not in stop and word not in FRAMING_TOKENS
+        if word and word not in stop and word not in framing
     )
 
 
@@ -316,74 +294,21 @@ def comparison_tokens(o: CanonicalOutcome) -> frozenset[str]:
     return frozenset(_comparison_words(o))
 
 
-def _contrastive_qualifiers() -> frozenset[str]:
-    """Words that separate two measures in the conflict rules ("systolic", "serious", "fatal"...).
-
-    A report that silently drops one of them ("blood pressure" for "systolic blood pressure") is not the same
-    measure as one that names it, so a one-sided extra word from this set blocks a restatement.
-    """
-    return frozenset(
-        word
-        for rule in canon._load("conflicts.json")["rules"]
-        for term in (*rule["a"], *rule["b"])
-        for word in term.split()
-    )
-
-
-def _number_set(tokens: frozenset[str]) -> frozenset[float]:
-    return frozenset(float(token) for token in tokens if re.fullmatch(r"\d+(?:\.\d+)?", token))
-
-
-def _denominator_words(raw: str) -> frozenset[str]:
-    """Words in a reporting denominator ("rate/cycles", "rate/ET", "rate per pregnancy").
-
-    A rate per cycle and a rate per embryo transfer are different measures even when the numerator is the same,
-    so one side may not simply be silent about the denominator.
-    """
-    words: set[str] = set()
-    for match in re.finditer(r"/([^,;()]+)|\bper\b\s+([^,;()]+)", raw.lower()):
-        for word in re.findall(r"[a-z]+", match.group(1) or match.group(2)):
-            if word not in canon._stopwords():
-                words.add(canon._singular(word))
-    return frozenset(words)
-
-
 def same_measure(a: CanonicalOutcome, b: CanonicalOutcome) -> bool:
-    """One measure stated twice in different words: the same concept tokens, numbers, metric, cutoffs and
-    qualifiers, allowing one side to be silent about a non-contrastive word ("duration of ovarian stimulation"
-    and "stimulation duration", "time to complete 100 m swimming test" and "time 100 m test")."""
+    """One measure stated twice: after removing the analysis annotation, the same words in any order, the same
+    metric, cutoffs and composite structure ("duration of ovarian stimulation" and "stimulation duration", "time to
+    complete 100 m swimming test" and "time 100 m test").
+
+    One side with an extra content word is a different measure, however small the word: "all-cause mortality or
+    stroke" is not "all-cause mortality", "pain at rest intensity" is not "pain intensity". A composite on one side
+    only, or with other components, is a different measure.
+    """
     if metric_changed(a, b) or canon.conflict(a, b) or threshold_conflict(a, b):
         return False
-    wa, wb = _comparison_words(a), _comparison_words(b)
-    ta, tb = frozenset(wa), frozenset(wb)
-    if not ta or not tb:
+    if a.is_composite != b.is_composite or (a.is_composite and a.components != b.components):
         return False
-    if ta != tb:
-        if len(ta) < len(tb):
-            smaller, larger, larger_words = ta, tb, wb
-        else:
-            smaller, larger, larger_words = tb, ta, wa
-        if not smaller < larger:
-            return False
-        # A one-word measure ("embryos") is not a shorter form of a two-concept one ("quality of embryos"):
-        # silently dropping "quality" would merge a count with a quality grade.
-        if len(smaller - GENERIC_MEASURE_TOKENS) < 2:
-            return False
-        # Only a qualifier between the shared head words may be elided ("ovarian" in "duration of ovarian
-        # stimulation"). A word before or after them adds or changes the measure ("quality of obtained embryos",
-        # "target-vessel revascularization by CABG", "SVR among patients with baseline RAVs").
-        shared_at = [k for k, word in enumerate(larger_words) if word in smaller]
-        inside = range(shared_at[0], shared_at[-1] + 1)
-        if any(word not in smaller and k not in inside for k, word in enumerate(larger_words)):
-            return False
-        extra = larger - smaller
-        if extra & _contrastive_qualifiers():
-            return False
-        if extra & (_denominator_words(a.raw) | _denominator_words(b.raw)):
-            return False
-    if _number_set(ta) != _number_set(tb):
-        return False
-    return bool((ta & tb) - GENERIC_MEASURE_TOKENS)
+    ta, tb = comparison_tokens(a), comparison_tokens(b)
+    return ta == tb and bool(ta - GENERIC_MEASURE_TOKENS - RELATIONAL_WORDS)
 
 
 def _same_new_measure(a: CanonicalOutcome, b: CanonicalOutcome) -> bool:

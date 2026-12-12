@@ -114,6 +114,9 @@ class CanonicalOutcome(Frozen):
     components: frozenset[str] = frozenset()  # canonical component texts when is_composite
     kind: ReportedKind = "endpoint"  # what the paper presents the reported outcome as
     time_frame: str = ""  # registered outcomes only: the registry's time frame text, as written
+    # `text` with the analysis annotation removed ("(Friedman comparison across groups)"), acronyms expanded, "/" kept
+    # as a word. Only restatement comparison reads it; empty means "same as text".
+    restatement_text: str = ""
 
 
 class Category(StrEnum):

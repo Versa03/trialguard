@@ -481,14 +481,14 @@ def test_a_statistical_test_annotation_does_not_make_a_restatement_new(embedder)
 
 
 @needs_model
-def test_a_comparison_to_a_record_is_absorbed_into_the_same_measure(embedder):
+def test_a_comparison_that_names_a_record_is_not_stripped(embedder):
     reps = [
         reported("time to complete 100 m swimming test", 0),
         reported("time 100 m test compared to personal best record (Group A vs. Personal Record)", 1, kind="subgroup"),
     ]
     decisions = verdict.decide(registered("Time-trials"), reps, embedder)
-    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT)]
-    assert decisions[0].absorbed == (1,)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.REPORTED_NON_ENDPOINT)]
+    assert decisions[0].absorbed == ()
 
 
 @needs_model
@@ -565,6 +565,99 @@ def test_a_trailing_qualifier_is_not_silently_elided():
     assert not verdict.same_measure(
         reported("number of obtained embryos"), reported("quality of obtained embryos")
     )
+
+
+@pytest.mark.parametrize(
+    "stated, matched",
+    [
+        ("all-cause mortality or stroke rate", "all-cause mortality rate"),
+        ("death or myocardial infarction rate", "death rate"),
+        ("postoperative pain at rest intensity", "postoperative pain intensity"),
+        ("mortality and stroke rate", "mortality rate"),
+        ("death/MI rate", "death rate"),
+    ],
+)
+def test_a_composite_or_a_mid_phrase_modifier_is_not_the_simpler_measure(stated, matched):
+    assert not verdict.same_measure(reported(stated), reported(matched))
+    assert not verdict.same_measure(reported(matched), reported(stated))
+
+
+def test_the_same_composite_in_another_word_order_is_one_measure():
+    assert verdict.same_measure(reported("death or stroke rate"), reported("stroke or death rate"))
+
+
+@needs_model
+def test_a_composite_report_is_new_next_to_the_matched_simple_measure(embedder):
+    reps = [reported("all-cause mortality rate", 0), reported("all-cause mortality or stroke rate", 1)]
+    decisions = verdict.decide(registered("All-cause mortality rate"), reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
+    assert decisions[0].absorbed == ()
+
+
+@pytest.mark.parametrize(
+    "stated, matched",
+    [
+        ("change in weight vs baseline", "weight"),
+        ("Pain on movement vs pain at rest", "Pain on movement"),
+        ("response rate vs placebo", "response rate vs active control"),
+        ("response rate vs placebo", "response rate"),
+        ("weight (change vs baseline)", "weight"),
+        ("time 100 m test compared to personal best record", "time 100 m test"),
+        ("walking speed 12 vs 24", "walking speed"),
+    ],
+)
+def test_a_comparison_that_changes_or_names_the_measure_is_not_stripped(stated, matched):
+    assert not verdict.same_measure(reported(stated), reported(matched))
+
+
+@pytest.mark.parametrize(
+    "stated",
+    [
+        "time 100 m test (Friedman comparison across groups)",
+        "time 100 m test, Friedman test",
+        "time 100 m test (Group A vs. B)",
+        "time 100 m test comparison between groups",
+        "time 100 m test (Wilcoxon signed-rank)",
+        "time 100 m test (one-way ANOVA)",
+    ],
+)
+def test_a_pure_analysis_annotation_is_stripped(stated):
+    assert verdict.same_measure(reported(stated), reported("time 100 m test"))
+
+
+def test_a_stat_test_name_inside_a_named_scale_is_kept():
+    assert not verdict.same_measure(
+        reported("Ataxia severity (Friedman Ataxia Rating Scale)"), reported("Ataxia severity")
+    )
+    assert "friedman" in verdict.comparison_tokens(reported("Ataxia severity (Friedman Ataxia Rating Scale)"))
+
+
+def test_a_registry_acronym_is_expanded_before_restatement_comparison():
+    outcomes = (RegisteredOutcome(id="S1", role="secondary", measure="Duration of ovarian stimulation (DOS)"),)
+    definitions = canon.registry_acronym_definitions(outcomes)
+
+    def with_definitions(measure, index):
+        outcome = ExtractedOutcome(measure=measure, quote="q", section="results")
+        return canon.canonicalize_reported(AlignedOutcome(outcome=outcome, quote_score=100), index, acronym_definitions=definitions)
+
+    assert verdict.same_measure(with_definitions("duration of ovarian stimulation", 0), with_definitions("DOS", 1))
+
+
+@needs_model
+def test_a_bare_registry_acronym_report_is_a_restatement_of_the_matched_long_form(embedder):
+    outcomes = (RegisteredOutcome(id="S1", role="secondary", measure="Duration of ovarian stimulation (DOS)"),)
+    definitions = canon.registry_acronym_definitions(outcomes)
+    regs = [c for o in outcomes for c in canon.canonicalize_registered(o, acronym_definitions=definitions)]
+    reps = [
+        canon.canonicalize_reported(
+            AlignedOutcome(outcome=ExtractedOutcome(measure=m, quote="q", section="results"), quote_score=100),
+            i, acronym_definitions=definitions,
+        )
+        for i, m in enumerate(["duration of ovarian stimulation", "DOS"])
+    ]
+    decisions = verdict.decide(regs, reps, embedder)
+    assert categories(decisions) == [("S1", 0, Category.MATCHED_EXACT)]
+    assert decisions[0].absorbed == (1,)
 
 
 @needs_model
