@@ -692,24 +692,28 @@ _ANALYSIS_TRIGGER = re.compile(r"\b(?:comparisons?|compared|versus|vs)\b\.?", re
 _ANALYSIS_VOCABULARY = frozenset(
     {"statisticaltest", "comparison", "comparisons", "compared", "to", "with", "against", "versus", "vs", "across",
      "between", "among", "of", "group", "groups", "arm", "arms", "cohort", "cohorts", "each", "other", "all", "the",
-     "and", "test", "tests", "analysis", "p", "value", "values", "one", "two", "way", "paired", "unpaired",
+     "and", "test", "tests", "analysis", "p", "value", "values", "paired", "unpaired",
      "repeated", "measures"}
 )
 
 
 _ARM_WORDS = frozenset({"group", "groups", "arm", "arms", "cohort", "cohorts"})
+_NUMBER_WORDS = frozenset({"one", "two", "three", "four", "five", "six", "i", "ii", "iii", "iv"})
 
 
 def _is_analysis(text: str) -> bool:
     marked = _STAT_NAME.sub(" statisticaltest ", text.lower())
+    marked = re.sub(r"\b(?:one|two)[\s-]+way\b", " analysis ", marked)
     words = re.findall(r"[a-z]+|\d+(?:\.\d+)?", marked)
     if not words or not (_ANALYSIS_TRIGGER.search(marked) or "statisticaltest" in words):
         return False
     # A group, arm or cohort followed by a label ("vs Group B", "Group A vs. Group C", "arm 1") names the arms being
     # compared, which says which report this is, not how it was analysed. Without a label ("comparison across groups")
     # it is plain analysis vocabulary.
-    if any(w in _ARM_WORDS and nxt != "p" and (len(nxt) == 1 or nxt[0].isdigit()) for w, nxt in zip(words, words[1:])):
-        return False
+    for w, nxt, after in zip(words, words[1:], [*words[2:], ""]):
+        p_value = nxt == "p" and (after == "value" or after[:1].isdigit())
+        if w in _ARM_WORDS and not p_value and (len(nxt) == 1 or nxt[0].isdigit() or nxt in _NUMBER_WORDS):
+            return False
     # P-values ("Friedman, p = 0.003") are numbers; on their own ("week 12 vs 24") they compare timepoints, which is
     # not an analysis annotation.
     labelled = "statisticaltest" in words or bool(_ARM_WORDS & set(words))

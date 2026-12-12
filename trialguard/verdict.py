@@ -275,6 +275,10 @@ def _timed_trial_detail(match: re.Match[str]) -> str:
 
 
 def _timepoint_token(match: re.Match[str]) -> str:
+    # Hours are kept at hour resolution: canon rounds them to days, and "2 hours" is not "24 hours".
+    hours = re.findall(r"(\d+(?:\.\d+)?)\s*(?:h|hrs?|hours?)\b", match.group(0), re.IGNORECASE)
+    if hours:
+        return f" tph{'x'.join(hours)} "
     days = canon.timepoint_days(match.group(0))
     return f" tp{'x'.join(map(str, days))} " if days else match.group(0)
 
@@ -290,8 +294,11 @@ def _comparison_words(o: CanonicalOutcome) -> tuple[str, ...]:
     text = COMPARISON_TIMED_TRIAL.sub(_timed_trial_detail, o.restatement_text or o.text)
     text = AGREED_ELISIONS.sub("", text)
     text = FRAMING.sub(" ", TIMEPOINT.sub(_timepoint_token, text))
+    # An arm label survives as one token: "Group A" would otherwise lose "a" as a stopword.
+    text = re.sub(r"\b(group|arm|cohort)s?\s+([a-z0-9]+)\b", r"\1 \1\2", text, flags=re.IGNORECASE)
     stop = canon._stopwords() - RELATIONAL_WORDS
-    framing = FRAMING_TOKENS - RELATIONAL_WORDS
+    # A bare "baseline" names a timepoint; "change from baseline" framing is already removed above.
+    framing = FRAMING_TOKENS - RELATIONAL_WORDS - {"baseline"}
     return tuple(
         word
         for word in (canon._singular(token) for token in text.split())

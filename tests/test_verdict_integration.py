@@ -771,3 +771,26 @@ def test_the_demo_arms_stay_missing_when_the_paper_reports_neither_time_trial():
     by_id = {d.registered_id: d.category for d in decisions}
     assert {by_id["P1"], by_id["P2"], by_id["P3"]} == {Category.MISSING_PRIMARY}
     assert verdict.is_discrepant(decisions)
+
+
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("pain at 2 hours", "pain at 24 hours"),
+        ("pain at 36 hours", "pain at 48 hours"),
+        ("response rate vs group one", "response rate vs group two"),
+        ("response rate vs Group P", "response rate"),
+        ("response rate (Group A vs. Group B)", "response rate vs. Group B"),
+        ("pain at baseline", "pain"),
+    ],
+)
+def test_distinct_hours_arms_and_baseline_stay_distinct_measures(a, b):
+    assert not verdict.same_measure(reported(a), reported(b))
+
+
+@pytest.mark.parametrize(
+    "stated",
+    ["response rate (one-way ANOVA)", "response rate (Friedman, p = 0.003)", "response rate (two way comparison)"],
+)
+def test_analysis_names_and_p_values_still_strip(stated):
+    assert verdict.same_measure(reported(stated), reported("response rate"))
