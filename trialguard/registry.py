@@ -303,22 +303,25 @@ def _nct_for_pmid(
 
 
 def _registered_after(study: dict, published: date | None, precision: str | None) -> bool:
-    """True only when the study is certainly registered after the paper was published.
+    """True only when the study certainly began after the paper was published.
 
-    First-posted is the registration date; start date is the fallback when the study
-    has no posting date. Missing dates are never treated as evidence and keep the study.
+    Every date the study has (first posted, start) must be after publication. A
+    retrospectively registered trial (started before the paper, posted after it,
+    like SIGNIFY) keeps its start date before publication and is not excluded.
+    Missing dates are never evidence.
     """
     if published is None:
         return False
     status = (study.get("protocolSection") or {}).get("statusModule") or {}
-    registered, registered_precision = _parse_date_precise(
-        (status.get("studyFirstPostDateStruct") or {}).get("date")
+    dates = [
+        _parse_date_precise((status.get(field) or {}).get("date"))
+        for field in ("studyFirstPostDateStruct", "startDateStruct")
+    ]
+    present = [(day, day_precision) for day, day_precision in dates if day is not None]
+    return bool(present) and all(
+        _definitely_after(day, day_precision or "day", published, precision or "day")
+        for day, day_precision in present
     )
-    if registered is None:
-        registered, registered_precision = _parse_date_precise((status.get("startDateStruct") or {}).get("date"))
-    if registered is None:
-        return False
-    return _definitely_after(registered, registered_precision or "day", published, precision or "day")
 
 
 def _nct_from_datalinks(pmid: str, client: httpx.Client) -> list[str]:

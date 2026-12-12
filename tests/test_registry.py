@@ -774,3 +774,17 @@ def test_persistent_timeout_propagates() -> None:
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(httpx.TimeoutException):
             resolve("NCT03876145", client)
+
+
+def test_retrospectively_registered_trial_that_started_before_the_paper_is_kept() -> None:
+    # SIGNIFY's shape: started 2009, paper 2014, first posted on CT.gov in 2015.
+    pmid = "99999976"
+    search = search_payload(
+        dated_ref_study("NCT00000004", pmid, "RESULT", first_posted="2015-05-18", start="2009-09"),
+    )
+    result = resolve_pmid_with_overrides(
+        pmid,
+        {"pmid": pmid, "title": "t", "electronicPublicationDate": "2014-08-31"},
+        search,
+    )
+    assert result.nct_id == "NCT00000004"
