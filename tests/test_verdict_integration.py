@@ -412,3 +412,18 @@ def test_nct03876145_ohss_rate_matches_registered_ohss_not_duration_of_stimulati
     assert by_reg["S1"].trace.base == pytest.approx(1.0)
     assert by_reg["P2"].category == Category.MISSING_PRIMARY
     assert (None, 1, Category.NEW_SECONDARY) in categories(result.decisions)
+
+
+@needs_model
+def test_conflicting_registry_acronym_does_not_match_a_bare_paper_acronym(embedder):
+    outcomes = (
+        RegisteredOutcome(id="P1", role="primary", measure="All Cause Mortality (ACM)"),
+        RegisteredOutcome(id="S1", role="secondary", measure="Acute Cardiac Monitoring (ACM)"),
+    )
+    definitions = canon.registry_acronym_definitions(outcomes)
+    regs = [c for o in outcomes for c in canon.canonicalize_registered(o, acronym_definitions=definitions)]
+    outcome = ExtractedOutcome(measure="ACM", reported_role="unspecified", quote="q", section="results")
+    reps = [canon.canonicalize_reported(AlignedOutcome(outcome=outcome, quote_score=100), 0, acronym_definitions=definitions)]
+    decisions = verdict.decide(regs, reps, embedder)
+    assert not any(d.registered_id == "P1" and d.category == Category.MATCHED_EXACT for d in decisions)
+    assert verdict.is_discrepant(decisions)

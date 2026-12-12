@@ -1065,3 +1065,12 @@ def test_registry_acronym_definitions_prefer_measures_over_descriptions() -> Non
     )
     trial_defs = registry_acronym_definitions(outcomes)
     assert trial_defs["CR"] == "Complete remission"
+
+
+def test_registry_acronym_definitions_drop_conflicting_long_forms() -> None:
+    outcomes = (
+        RegisteredOutcome(id="P1", role="primary", measure="All Cause Mortality (ACM) at 12 months"),
+        RegisteredOutcome(id="S1", role="secondary", measure="Acute Cardiac Monitoring (ACM) duration"),
+    )
+    trial_defs = registry_acronym_definitions(outcomes)
+    assert "ACM" not in trial_defs
