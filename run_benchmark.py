@@ -131,9 +131,23 @@ def _pdf_path(trial: dict[str, str], config: Config) -> Path:
     return config.papers_dir / f"{trial['nct_id']}.pdf"
 
 
+def _text_source(trial: dict[str, str], config: Config) -> str:
+    """The one source rule shared by the plan line and the actual run.
+
+    Open-access text wins over a local PDF: a trial that is open access may still
+    have a wrong local PDF (NCT01673867's is a supplement), and the PDF must never
+    replace available OA text. A local PDF is used only for non-OA trials.
+    """
+    if trial.get("open_access") == "1":
+        return "oa"
+    if not config.oa_only and _pdf_path(trial, config).exists():
+        return "pdf"
+    return "none"
+
+
 def _has_full_text(trial: dict[str, str], config: Config) -> bool:
-    """Full text comes from an open-access XML fetch or a local PDF."""
-    return trial.get("open_access") == "1" or _pdf_path(trial, config).exists()
+    """Full text comes from an open-access XML fetch or a local article PDF."""
+    return _text_source(trial, config) != "none"
 
 
 def _in_split(config: Config, trial: dict[str, str]) -> bool:
@@ -474,7 +488,9 @@ def validate_config(
             + (" (and --full-text)" if config.full_text else "")
             + f" in {config.bench_dir / 'gold_trials.csv'}"
         )
-    recorded_hash = None if config.plan_only else verify_split_hash(config, trials)
+    # The fingerprint is checked before planning too: a --plan-only preview must not
+    # describe a split that has been edited since it was frozen.
+    recorded_hash = verify_split_hash(config, trials)
 
     outcomes_by_trial: dict[str, list[dict[str, str]]] = {}
     for row in outcomes_rows:
@@ -484,18 +500,10 @@ def validate_config(
     return trials, outcomes_rows, selected, recorded_hash
 
 
-def _planned_source(trial: dict[str, str], config: Config) -> str:
-    if config.oa_only:
-        return "oa"
-    if _pdf_path(trial, config).exists():
-        return "pdf"
-    return "oa" if trial.get("open_access") == "1" else "none"
-
-
 def plan_line(config: Config, trials: list[dict[str, str]]) -> str:
     """One line printed before any network call: what will run and what it may cost."""
     selected = _select_trials(config, trials)
-    sources = Counter(_planned_source(trial, config) for trial in selected)
+    sources = Counter(_text_source(trial, config) for trial in selected)
     excluded = [
         trial["nct_id"]
         for trial in trials
@@ -520,10 +528,11 @@ def plan_line(config: Config, trials: list[dict[str, str]]) -> str:
 
 
 def _pdf_for(trial: dict[str, str], config: Config) -> tuple[bytes | None, str | None]:
+    source = _text_source(trial, config)
     path = _pdf_path(trial, config)
-    if path.exists() and (config.full_text or trial.get("open_access") != "1"):
+    if source == "pdf":
         return path.read_bytes(), None
-    if config.oa_only or trial.get("open_access") == "1":
+    if source == "oa":
         return None, None
     return None, f"no open-access text and no PDF at {path}"
 
@@ -664,6 +673,11 @@ def run(
     if argv is not None:
         config.argv = tuple(argv)
     trials, outcomes_rows, selected, recorded_hash = validate_config(config)
+    if config.plan_only:
+        # plan_only is a CLI preview. run() would audit, so refuse it here instead of
+        # letting a direct call with plan_only=True slip past the holdout hash check
+        # above and actually run the holdout.
+        raise ValueError("plan_only is a CLI-only mode; run() would audit the split")
     ensure_holdout_allowed(config, selected)
     gold_hash = gold_content_hash(config.bench_dir)
     guard_holdout = _includes_holdout(selected)
@@ -841,6 +855,7 @@ def run(
     total_usd = sum(float(getattr(usage, "usd", 0.0)) for usage in usages)
     billed_runs = len(usages)
     n_trials = len(per_trial)
+    trials_not_run = [trial["nct_id"] for trial in selected[n_attempted:]]
     source_counts = Counter(record["paper_source"] for record in per_trial)
     no_full_text = [
         trial["nct_id"]
@@ -886,7 +901,8 @@ def run(
             "spent_usd": total_usd,
             "n_trials_selected": len(selected),
             "n_trials_run": n_attempted,
-            "n_trials_not_run": len(selected) - n_attempted,
+            "n_trials_not_run": len(trials_not_run),
+            "trials_not_run": trials_not_run,
             **({"stopped_at_nct": budget_stop["stopped_at_nct"]} if budget_stop else {}),
         },
         "metrics": {
@@ -1023,10 +1039,13 @@ def print_markdown(result: dict[str, Any]) -> None:
     budget = result["budget"]
     if budget["stopped"]:
         print(
-            f"\n> Stopped launching new audits at --max-usd ${budget['max_usd']:.2f} after "
-            f"${budget['spent_usd']:.5f} over {budget['n_trials_run']} trials "
-            f"({budget['n_trials_not_run']} of {budget['n_trials_selected']} not run)."
+            f"\n> Stopped launching new audits at --max-usd ${budget['max_usd']:.2f} "
+            f"before {budget['stopped_at_nct']} after ${budget['spent_usd']:.5f} over "
+            f"{budget['n_trials_run']} of {budget['n_trials_selected']} trials."
         )
+        not_run = budget.get("trials_not_run") or []
+        if not_run:
+            print(f"> Trials not run: {', '.join(not_run)}")
 
     no_drift = result.get("metrics_no_drift")
     if no_drift:
@@ -1074,7 +1093,10 @@ def print_markdown(result: dict[str, Any]) -> None:
 
 
 COMPARE_ROWS = (
-    ("Trials", "n_trials"),
+    ("Trials selected", "budget.n_trials_selected"),
+    ("Trials scored", "n_trials"),
+    ("Budget stopped", "budget.stopped"),
+    ("Trials not run", "budget.n_trials_not_run"),
     ("Outcome decisions", "n_outcome_decisions"),
     ("Outcome macro-F1", "metrics.outcome.macro_f1"),
     ("MISSING_PRIMARY precision", "metrics.missing_outcomes.MISSING_PRIMARY.precision"),
@@ -1129,7 +1151,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--full-text",
         action="store_true",
-        help="keep trials with open-access text or a local data/papers/<NCT>.pdf, and use the PDF",
+        help="keep trials with open-access text or a local data/papers/<NCT>.pdf",
     )
     parser.add_argument("--runs", type=int, default=1, help="repeat each audit K times for stability")
     parser.add_argument("--baseline", action="store_true", help="use the LLM-only baseline")
