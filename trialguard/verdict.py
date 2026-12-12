@@ -6,14 +6,14 @@ No LLM and no network. Given the same canonical outcomes and embeddings, the out
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 from typing import Protocol
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from trialguard import canon
-from trialguard.models import CanonicalOutcome, Category, Decision, MetricClass, ScoreTrace
+from trialguard.models import CanonicalOutcome, Category, Decision, MetricClass, Paper, RegisteredOutcome, ScoreTrace
 
 LEXICAL_WEIGHT = 0.45
 COSINE_WEIGHT = 0.55
@@ -373,6 +373,7 @@ def decide(
     embedder: Embedder,
     *,
     suppress_missing: bool = False,
+    baseline_ids: Container[str] = (),
 ) -> tuple[Decision, ...]:
     """One decision per registered outcome (by source_id, in registry order), then one per unexplained reported outcome.
 
@@ -414,7 +415,10 @@ def decide(
             ))
         elif not suppress_missing:
             role = registered[items[0]].role
-            category = Category.MISSING_PRIMARY if role == "primary" else Category.MISSING_SECONDARY
+            if s in baseline_ids:
+                category = Category.BASELINE_CHARACTERISTIC
+            else:
+                category = Category.MISSING_PRIMARY if role == "primary" else Category.MISSING_SECONDARY
             out.append(Decision(category=category, major=is_major(category, role), registered_id=s))
 
     matched_composites = [registered[i] for i, _ in matches.values() if registered[i].is_composite]
@@ -435,3 +439,152 @@ def decide(
 
 def is_discrepant(decisions: Sequence[Decision]) -> bool:
     return any(d.major for d in decisions)
+
+
+# --- baseline characteristics -------------------------------------------------
+#
+# Registries often file baseline descriptors (age, sex, weight, personal bests) as
+# secondary "outcomes". The paper reports them in its baseline-characteristics
+# table, not as endpoints, so extraction never yields them and they would be flagged
+# MISSING_*. When the measure names a baseline descriptor and the paper text the
+# pipeline already holds reports it in a baseline context, the honest verdict is
+# BASELINE_CHARACTERISTIC rather than a missing outcome.
+
+# A change/gain/loss cue means the measure is an endpoint delta, not a descriptor.
+_CHANGE_CUE = re.compile(
+    r"\b(?:change|changes|changed|difference|differences|reduction|reductions|reduce|reduces|"
+    r"increase|increases|increased|increasing|decrease|decreases|decreased|decreasing|"
+    r"improvement|improvements|improve|improves|improved|loss|losses|gain|gains|delta)\w*\b"
+)
+
+# Measure vocabulary for demographics / anthropometrics / performance baselines.
+_BASELINE_MEASURE = re.compile(
+    r"\b(?:age|sex|gender|race|ethnicity|height|weight|body mass index|bmi|"
+    r"waist(?:\s+circumference)?|hip\s+circumference|head\s+circumference|arm\s+span|"
+    r"body\s+fat|skinfold|classification|comorbidit\w*|smoking\s+status|tobacco\s+use|"
+    r"personal\s+(?:best|mark|record)|best\s+time\s+record|time\s+record|"
+    r"(?:daily|weekly|average|mean)\s+training\s+(?:time|volume|hours?|frequency|load|sessions?)|"
+    r"(?:best|preferred|dominant|favorite|favoured|primary)\s+(?:swimming\s+)?stroke|"
+    r"stroke\s+(?:type|style|technique)|sporting\s+level|performance\s+level|"
+    r"years?\s+of\s+experience|baseline\s+\w+)\b"
+)
+
+# Time frames that only ever describe the pre-randomisation state.
+_BASELINE_TIMEFRAME = re.compile(
+    r"(?i)\b(?:baseline|day\s*0|at\s+(?:enrol+ment|randomi[sz]ation|study\s+(?:entry|inclusion|start))|"
+    r"prior\s+to\s+(?:enrol+ment|randomi[sz]ation|intervention|treatment)|"
+    r"before\s+(?:randomi[sz]ation|intervention|treatment|enrol+ment|study))\b"
+)
+
+# Phrases that mark sections/tables reporting baseline or eligibility data.
+_BASELINE_CUE = re.compile(
+    r"(?i)\b(?:baseline\s+(?:characteristics?|demographics?|data|measurements?|values?|scores?|"
+    r"assessments?|tables?|groups?|visits?|periods?|examinations?)|demographics?|"
+    r"anthropometrics?|socio-?demographics?|"
+    r"(?:participant|patient|subject|enrol+ment|eligibility)\s+characteristics?|"
+    r"inclusion\s+criteria|eligibility\s+criteria|personal\s+(?:best|record)s?)\b"
+)
+
+_TABLE_REF = re.compile(r"[Tt]able\s*(\d+)")
+_TABLE_LABEL = re.compile(r"\s*Table\s*(\d+)")
+
+
+def _registered_source(reg: RegisteredOutcome) -> str:
+    """Same measure-or-description choice canonicalize_registered makes."""
+    measure = reg.measure.strip()
+    description = reg.description.strip()
+    if description and canon._is_generic_measure(measure):
+        return description
+    return measure or description
+
+
+def is_baseline_descriptor(reg: RegisteredOutcome) -> bool:
+    """True when the registered outcome names a baseline characteristic rather than an endpoint.
+
+    Judged from the measure/description text and the time frame only: demographics,
+    anthropometrics and performance-at-entry measures qualify, as does any measure whose
+    time frame is baseline-only ("baseline", "day 0", "at enrollment") with no later
+    timepoints. A change/gain/loss cue disqualifies the measure: "change in weight" is
+    an endpoint delta even though it contains "weight".
+    """
+    text = canon._canonical_text(_registered_source(reg))
+    if _CHANGE_CUE.search(text):
+        return False
+    if _BASELINE_MEASURE.search(text):
+        return True
+    timeframe = reg.time_frame or ""
+    return bool(_BASELINE_TIMEFRAME.search(timeframe)) and not canon.timepoint_days(timeframe)
+
+
+def _evidence_terms(text: str) -> tuple[str, ...]:
+    """Paper-side terms that report this descriptor when its own tokens never appear.
+
+    Sex is usually reported as men/women, a swimming stroke as style or stroke names,
+    and personal marks as "personal best". Without these, a descriptor whose measure
+    wording differs from the paper's would be wrongly kept MISSING.
+    """
+    terms: list[str] = []
+    if re.search(r"\b(?:sex|gender)\b", text):
+        terms += ["sex", "gender", "male", "female", "man", "men", "woman", "women"]
+    if re.search(
+        r"\b(?:best|preferred|dominant|favorite|favoured|primary)\s+(?:swimming\s+)?stroke\b"
+        r"|\bstroke\s+(?:type|style|technique)\b",
+        text,
+    ):
+        terms += ["stroke", "style", "breaststroke", "backstroke", "butterfly", "crawl", "freestyle"]
+    if re.search(r"\bpersonal\s+(?:best|mark|record)\b|\bbest\s+time\s+record\b|\btime\s+record\b", text):
+        terms += ["personal best", "personal mark", "personal record", "best time record", "time record"]
+    if re.search(r"\b(?:daily|weekly|average|mean)\s+training\s+(?:time|volume|hours?|frequency|load|sessions?)\b", text):
+        terms += ["training", "training time", "hour"]
+    return tuple(terms)
+
+
+def _evidence_term_present(term: str, canon_corpus: str, corpus_tokens: frozenset[str]) -> bool:
+    if " " not in term:
+        return term in corpus_tokens
+    return re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", canon_corpus) is not None
+
+
+def _baseline_corpus(paper: Paper) -> str:
+    """Paper text in a baseline/eligibility context: cued sections plus the tables they cite."""
+    cued: list[str] = []
+    refs: set[int] = set()
+    for section in paper.sections:
+        if section.name == "table" or not _BASELINE_CUE.search(section.text):
+            continue
+        cued.append(section.text)
+        refs.update(int(n) for n in _TABLE_REF.findall(section.text))
+    parts = list(cued)
+    for section in paper.sections:
+        if section.name != "table":
+            continue
+        label = _TABLE_LABEL.match(section.text)
+        if (label and int(label.group(1)) in refs) or _BASELINE_CUE.search(section.text):
+            parts.append(section.text)
+    return "\n".join(parts)
+
+
+def reported_as_baseline(paper: Paper, reg: RegisteredOutcome) -> bool:
+    """True when the paper reports this registered descriptor in its baseline data.
+
+    Evidence is deterministic: the descriptor's measure tokens must mostly appear in the
+    baseline-context corpus, or one of its known reporting paraphrases (men/women for
+    sex, style for stroke, personal best for personal marks) must appear there.
+    """
+    corpus = _baseline_corpus(paper)
+    if not corpus.strip():
+        return False
+    canon_corpus = canon._canonical_text(corpus)
+    corpus_tokens = canon._tokens(canon_corpus)
+    text = canon._canonical_text(_registered_source(reg))
+    measure_tokens = canon._tokens(text)
+    if not measure_tokens:
+        return False
+    if len(measure_tokens & corpus_tokens) / len(measure_tokens) >= 0.5:
+        return True
+    return any(_evidence_term_present(t, canon_corpus, corpus_tokens) for t in _evidence_terms(text))
+
+
+def baseline_reported_ids(outcomes: Sequence[RegisteredOutcome], paper: Paper) -> frozenset[str]:
+    """Ids of registered outcomes that are baseline descriptors the paper does report."""
+    return frozenset(o.id for o in outcomes if is_baseline_descriptor(o) and reported_as_baseline(paper, o))

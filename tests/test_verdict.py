@@ -82,8 +82,11 @@ EXPECTED = {
 
 
 def test_synthetic_fixture_triggers_all_categories():
-    decisions = run(REGISTERED, REPORTED)
-    assert {(d.registered_id, d.reported_index): d.category for d in decisions} == EXPECTED
+    regs = REGISTERED + [reg("S4", "age", role="secondary")]
+    decisions = run(regs, REPORTED, baseline_ids={"S4"})
+    expected = dict(EXPECTED)
+    expected[("S4", None)] = Category.BASELINE_CHARACTERISTIC
+    assert {(d.registered_id, d.reported_index): d.category for d in decisions} == expected
     assert {d.category for d in decisions} == set(Category)
 
 

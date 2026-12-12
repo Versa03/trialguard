@@ -259,7 +259,8 @@
     "heart failure hospitalisation": "hospitalisation for heart failure",
     "hospitalisation due to heart failure": "hospitalisation for heart failure",
     "hospitalisation for worsening heart failure": "hospitalisation for heart failure",
-    "accelerometer units": "accelerometry units"
+    "accelerometer units": "accelerometry units",
+    "time trial": "time test"
   },
   "stopwords": [
     "a", "an", "the", "of", "in", "on", "at", "to", "for", "and", "or",

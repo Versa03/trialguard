@@ -94,6 +94,12 @@ _TIME_CUES = frozenset(
 _BASELINE = re.compile(r"(?<![a-z0-9])baselines?(?![a-z0-9])")
 _REPEATED_WORD = re.compile(r"(?<![a-z0-9])([a-z0-9]+)(?:\s+\1)+(?![a-z0-9])")
 _COMPOSITE_TAIL = re.compile(r"\bcomposite\b([^.;]*)")
+# Parenthetical arm/design labels such as "(Experimental Group)", "(Placebo group)",
+# "(Sham group)" or "(Group A)": which arm a measure belongs to is not part of the measure.
+_ARM_LABEL = re.compile(
+    r"\(\s*(?:[a-z][a-z0-9&/\-]*\s+){0,3}\b(?:group|arm|cohort)\b\s*[a-z0-9]?\s*\)",
+    re.IGNORECASE,
+)
 _LEADING_COMPOSITE_WORDS = frozenset(
     {
         "endpoint",
@@ -337,6 +343,7 @@ def _canonical_text(text: str) -> str:
     data = _load("synonyms.json")
     normalised = unicodedata.normalize("NFKC", text or "")
     normalised = _expand_ambiguous_acronyms(normalised)
+    normalised = _ARM_LABEL.sub(" ", normalised)
     normalised = normalised.lower().replace("%", " percent ")
     normalised = re.sub(r"[^a-z0-9]+", " ", normalised)
     normalised = _apply_phrases(normalised, data["acronyms"], plural=True)

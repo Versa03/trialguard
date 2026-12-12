@@ -25,7 +25,11 @@ FINE_CATEGORIES: tuple[str, ...] = CATEGORIES
 # A gold row labels one registered outcome, so it can only ever hold one of these.
 REGISTERED_CATEGORIES: tuple[str, ...] = CATEGORIES[:7] + (REPORTED,)
 
-OUTCOME_CATEGORIES: tuple[str, ...] = REGISTERED_CATEGORIES
+# BASELINE_CHARACTERISTIC is a prediction-only verdict: a registered baseline
+# descriptor the paper reports in its baseline table rather than as an endpoint.
+# Gold labels cannot express it, and it is deliberately absent from CATEGORIES so
+# count_mae never treats it as a discrepancy.
+OUTCOME_CATEGORIES: tuple[str, ...] = REGISTERED_CATEGORIES + ("BASELINE_CHARACTERISTIC",)
 
 
 @dataclass(frozen=True)

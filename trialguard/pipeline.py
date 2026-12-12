@@ -106,6 +106,7 @@ def audit(
 
     registered = [c for o in registry.outcomes for c in canon.canonicalize_registered(o)]
     canonical_reported = [canon.canonicalize_reported(extracted[i], i) for i in positions]
+    baseline_ids = verdict.baseline_reported_ids(registry.outcomes, paper)
     decisions = tuple(
         d.model_copy(
             update={
@@ -114,7 +115,8 @@ def audit(
             }
         )
         for d in verdict.decide(
-            registered, canonical_reported, embedder, suppress_missing=paper.abstract_only
+            registered, canonical_reported, embedder,
+            suppress_missing=paper.abstract_only, baseline_ids=baseline_ids,
         )
     )
     return AuditResult(

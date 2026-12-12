@@ -24,6 +24,7 @@ const CATEGORY_LABEL = {
   NEW_PRIMARY: "New · primary",
   NEW_SECONDARY: "New · secondary",
   REPORTED_NON_ENDPOINT: "Reported · non-endpoint",
+  BASELINE_CHARACTERISTIC: "Baseline characteristic",
 };
 
 const SOURCE_LABEL = {
