@@ -15,15 +15,15 @@
         <h1>TrialGuard</h1>
         <p class="tagline">Every verdict is deterministic. Every claim carries its evidence.</p>
       </div>
-      <nav class="tabs" aria-label="Sections">
-        <button class="tab is-active" data-tab="audit" type="button">Audit</button>
-        <button class="tab" data-tab="benchmark" type="button">Benchmark</button>
+      <nav class="tabs" role="tablist" aria-label="Sections">
+        <button class="tab is-active" data-tab="audit" type="button" role="tab" aria-selected="true">Audit</button>
+        <button class="tab" data-tab="benchmark" type="button" role="tab" aria-selected="false">Benchmark</button>
       </nav>
     </div>
   </header>
 
   <main>
-    <section id="panel-audit" class="panel">
+    <section id="panel-audit" class="panel" role="tabpanel">
       <form id="audit-form" class="audit-form">
         <label class="field">
           <span class="field-label">Trial identifier</span>
@@ -48,8 +48,8 @@
         <span class="demo-hint">Download the sample PDF, then upload it with <code>NCT04336007</code>.</span>
       </div>
 
-      <div id="error-box" class="error-box" hidden></div>
-      <div id="progress" class="progress" hidden>
+      <div id="error-box" class="error-box" role="alert" hidden></div>
+      <div id="progress" class="progress" role="status" hidden>
         <span class="progress-dot" aria-hidden="true"></span>
         Auditing — live runs take 10–60&nbsp;s. The LLM only extracts outcomes; every verdict is computed in Python.
       </div>
@@ -60,7 +60,7 @@
         <section id="alignment" class="alignment">
           <div class="section-head">
             <h2>Outcome alignment</h2>
-            <p class="section-sub">Click a row for the verbatim quote and the full score trace.</p>
+            <p class="section-sub">Select a row for the verbatim quote and the full score trace.</p>
           </div>
           <div class="table-wrap">
             <table id="decision-table">
@@ -76,7 +76,6 @@
             </table>
           </div>
         </section>
-        <section id="detail" hidden></section>
         <section id="export" class="export">
           <button class="btn" id="export-json" type="button">Download JSON</button>
           <button class="btn" id="export-md" type="button">Download Markdown</button>
@@ -84,7 +83,7 @@
       </div>
     </section>
 
-    <section id="panel-benchmark" class="panel" hidden>
+    <section id="panel-benchmark" class="panel" role="tabpanel" hidden>
       <div class="section-head">
         <h2>Benchmark</h2>
         <p class="section-sub">Outcome-level and trial-level metrics against hand-labelled gold. Results are written after feature freeze.</p>
