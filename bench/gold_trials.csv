@@ -1,1 +1,39 @@
-nct_id,pmid,pmcid,doi,journal,pub_date,split,open_access,source,gold_new_primary,gold_new_secondary,gold_discrepant,notes
+nct_id,pmid,pmcid,doi,audit_nct,journal,pub_date,split,open_access,source,gold_new_primary,gold_new_secondary,gold_discrepant,notes
+NCT00267774,26333474,,10.1016/s0140-6736(15)00057-4,,Lancet,2015-08-30,,0,compare,0,4,0,compare studies=28; doi_source=cached; novel role unrecorded by COMPare
+NCT00402519,26494415,,10.1016/s0140-6736(15)00471-7,,Lancet,2015-10-19,,0,compare,0,2,0,compare studies=06; doi_source=cached; novel role unrecorded by COMPare
+NCT00640263,26603917,,10.1016/s0140-6736(15)00984-8,,Lancet,2015-11-19,,0,compare,0,0,0,compare studies=55; doi_source=cached; novel role unrecorded by COMPare
+NCT00756600,26507180,PMC5023520,10.1016/s0140-6736(15)00608-x,,Lancet,2015-11-04,,1,compare,0,26,1,compare studies=10; doi_source=cached; novel role unrecorded by COMPare
+NCT00784433,26458258,,10.7326/m14-1650,,Ann Intern Med.,2015-10-13,,0,compare,0,14,0,compare studies=05; doi_source=cached; novel role unrecorded by COMPare
+NCT00799045,26551304,,10.1001/jama.2015.13919,,JAMA,2015-11-01,,0,compare,0,8,0,compare studies=42; doi_source=cached; novel role unrecorded by COMPare
+NCT00807040,26550689,PMC4908819,10.1056/nejmoa1512913,,NEJM,2015-11-09,,1,compare,0,2,0,compare studies=35; doi_source=cached; novel role unrecorded by COMPare
+NCT00828087,26520230,,10.1016/s0140-6736(15)00548-6,,Lancet,2015-10-29,,0,compare,0,46,0,compare studies=17; doi_source=cached; novel role unrecorded by COMPare
+NCT01030809,26342731,,10.1016/s0140-6736(15)00068-9,,Lancet,2015-09-03,,0,compare,0,6,0,compare studies=26; doi_source=cached; novel role unrecorded by COMPare
+NCT01146873,26529159,PMC4655876,10.1001/jama.2015.13631,,JAMA,2015-11-01,,1,compare,0,2,0,compare studies=24; doi_source=cached; novel role unrecorded by COMPare
+NCT01163032,26466871,,10.1016/s0140-6736(15)60031-9,NCT01163032,Lancet,2015-08-04,,0,compare,0,6,0,"compare studies=19A; doi_source=cached; novel role unrecorded by COMPare; shared doi, audited by own nct"
+NCT01206062,26551272,PMC4689591,10.1056/nejmoa1511939,,NEJM,2015-11-09,,1,compare,0,1,0,compare studies=37; doi_source=cached; novel role unrecorded by COMPare
+NCT01272635,26575060,PMC4757487,10.1001/jama.2015.13896,,JAMA,2015-11-01,,1,compare,0,3,0,compare studies=54; doi_source=cached; novel role unrecorded by COMPare
+NCT01290874,26505596,,10.1001/jama.2015.13277,,JAMA,2015-10-01,,0,compare,0,2,0,compare studies=16; doi_source=cached; novel role unrecorded by COMPare
+NCT01346189,26547464,PMC5509443,10.1001/jama.2015.14850,,JAMA,2015-11-01,,1,compare,0,6,0,compare studies=40; doi_source=cached; novel role unrecorded by COMPare
+NCT01372748,26550795,,10.1056/nejmoa1509139,,NEJM,2015-11-09,,0,compare,0,7,0,compare studies=36; doi_source=cached; novel role unrecorded by COMPare
+NCT01410409,26488691,,10.1056/nejmoa1505467,,NEJM,2015-10-01,,0,compare,0,6,0,compare studies=01; doi_source=cached; novel role unrecorded by COMPare
+NCT01430754,26466871,,10.1016/s0140-6736(15)60031-9,NCT01430754,Lancet,2015-08-04,,0,compare,0,6,0,"compare studies=19B; doi_source=cached; novel role unrecorded by COMPare; shared doi, audited by own nct"
+NCT01494506,26615328,,10.1016/s0140-6736(15)00986-1,,Lancet,2015-11-29,,0,compare,0,3,0,compare studies=60; doi_source=cached; novel role unrecorded by COMPare
+NCT01520909,26231455,,10.1016/s0140-6736(15)61107-2,,Lancet,2015-07-28,,0,compare,0,1,0,compare studies=09; doi_source=cached; novel role unrecorded by COMPare
+NCT01587274,26501533,,10.1001/jama.2015.13043,,JAMA,2015-10-01,,0,compare,0,0,0,compare studies=04; doi_source=cached; novel role unrecorded by COMPare
+NCT01623180,26466021,,10.1056/nejmoa1503943,,NEJM,2015-10-14,,0,compare,0,9,0,compare studies=53; doi_source=cached; novel role unrecorded by COMPare
+NCT01629550,26388532,,10.1016/s0140-6736(15)00244-5,,Lancet,2015-09-18,,0,compare,0,0,0,compare studies=58; doi_source=cached; novel role unrecorded by COMPare
+NCT01668784,26406148,PMC5719487,10.1056/nejmoa1510665,,NEJM,2015-09-25,,1,compare,0,2,0,compare studies=23; doi_source=cached; novel role unrecorded by COMPare
+NCT01673867,26412456,PMC5705936,10.1056/nejmoa1507643,,NEJM,2015-09-27,,1,compare,0,0,0,compare studies=03; doi_source=cached; novel role unrecorded by COMPare
+NCT01848106,26547100,,10.1016/s0140-6736(15)00515-2,,Lancet,2015-11-05,,0,compare,0,21,0,compare studies=30; doi_source=cached; novel role unrecorded by COMPare
+NCT01858766,26551051,,10.7326/m15-1000,,Ann Intern Med.,2015-11-10,,0,compare,0,3,0,compare studies=45; doi_source=cached; novel role unrecorded by COMPare
+NCT01865747,26406150,PMC5024539,10.1056/nejmoa1510016,,NEJM,2015-09-25,,1,compare,0,0,0,compare studies=22; doi_source=cached; novel role unrecorded by COMPare
+NCT01909804,26551263,,10.7326/m15-1014,,Ann Intern Med.,2015-11-10,,0,compare,0,4,0,compare studies=44; doi_source=cached; novel role unrecorded by COMPare
+NCT01915719,26444879,,10.1001/jama.2015.12402,,JAMA,2015-10-01,,0,compare,0,2,0,compare studies=15; doi_source=cached; novel role unrecorded by COMPare
+NCT01940822,26547226,,10.1001/jama.2015.13744,,JAMA,2015-11-01,,0,compare,0,2,0,compare studies=32; doi_source=cached; novel role unrecorded by COMPare
+NCT01951625,26547357,,10.1001/jama.2015.15734,,JAMA,2015-12-01,,0,compare,0,0,0,compare studies=33; doi_source=cached; novel role unrecorded by COMPare
+NCT02053493,26549714,PMC4712067,10.1056/nejmoa1510774,,NEJM,2015-11-08,,1,compare,0,2,0,compare studies=31; doi_source=cached; novel role unrecorded by COMPare
+NCT02201901,26569658,,10.1056/nejmoa1512614,,NEJM,2015-11-16,,0,compare,0,0,0,compare studies=50; doi_source=cached; novel role unrecorded by COMPare
+NCT02201940,26571066,,10.1056/nejmoa1512610,,NEJM,2015-11-16,,0,compare,0,2,0,compare studies=49; doi_source=cached; novel role unrecorded by COMPare
+NCT02207725,26559317,,10.1056/nejmoa1510991,,NEJM,2015-11-11,,0,compare,0,0,0,compare studies=38; doi_source=cached; novel role unrecorded by COMPare
+NCT02220998,26575258,,10.1056/nejmoa1512612,,NEJM,2015-11-17,,0,compare,0,2,0,"compare studies=51A,51B; doi_source=cached; novel role unrecorded by COMPare"
+NCT02369081,26414968,PMC4655321,10.1016/s0140-6736(15)00257-3,,Lancet,2015-09-20,,1,compare,0,0,0,compare studies=57; doi_source=cached; novel role unrecorded by COMPare

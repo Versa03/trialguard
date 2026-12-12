@@ -1,0 +1,23 @@
+Trial Info,,,,,,,,,,,,
+Week,19/10/2015,,,,,,,,,,,
+Study ID,90,,,,,,,,,,,
+Journal name,NEJM,,,,,,,,,,,
+Trial Title,"A Randomized, Controlled Trial of Total Knee Replacement",,,,,,,,,,,
+Trial Link,http://www.nejm.org/doi/full/10.1056/NEJMoa1505467,,,,,,,,,,,
+Publication date,22/10/2015,,,,,,,,,,,
+Registry link,https://clinicaltrials.gov/show/NCT01410409,,,,,,,,,,,
+Registry ID,NCT01410409,,,,,,,,,,,
+,,,,,,,,,,,,
+Prespecified Primary Outcome,,,,,,,,Correctly reported in main trial results tables?,Incorrectly reported in main trial results tables,"Not reported in tables, but reported elswhere in paper?",Not reported in journal publication,Outcome measure not sufficiently pre-specified
+1,"Pain score [ Time Frame: 12 months ]",,,,,,,Yes,,,,
+2,Function at 6 months,,,,,,,,,,Yes,
+3,Death at 12 months,,,,,,,,,,,Yes
+4,Biomarker at 3 months,,,,,,,,,Yes,,
+,,,,,,,,,,,,
+Prespecified Secondary Outcome,,,,,,,,Correctly reported in main trial results tables?,Incorrectly reported in main trial results tables,"Not reported in tables, but reported elswhere in paper?",Not reported in journal publication,Outcome measure not sufficiently pre-specified
+1,Quality of life at 12 months,,,,,,,Yes,,,,
+2,Infection at 30 days,,,,,,,,,,Yes,
+,,,,,,,,,,,,
+Non-prespecified outcome in publication table,,,,,,,,Correctly reported as non-pre-specified in tables?,,,Not declared as non-prespecified
+1,Extra outcome,,,,,,,,,,Yes
+2,Declared outcome,,,,,,,Yes,,
