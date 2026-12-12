@@ -5,10 +5,6 @@
       "phrases": ["time to", "time until", "time from", "time to event", "survival", "hazard", "event free", "progression free"]
     },
     {
-      "class": "count",
-      "phrases": ["per patient", "per participant", "per subject", "number of episodes", "number of events", "episodes of", "number of exacerbations", "exacerbations per", "annualised relapse rate"]
-    },
-    {
       "class": "binary",
       "phrases": [
         "proportion of patients", "proportion of participants", "proportion of subjects",
@@ -20,6 +16,10 @@
         "incidence", "risk of", "odds", "remission",
         "response rate", "cure rate", "event rate"
       ]
+    },
+    {
+      "class": "count",
+      "phrases": ["per patient", "per participant", "per subject", "number of episodes", "number of events", "episodes of", "number of exacerbations", "exacerbations per", "annualised relapse rate"]
     },
     {
       "class": "continuous",
