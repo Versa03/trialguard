@@ -20,6 +20,9 @@ DEFAULT_USD_PER_MTOK_OUT = 0.48
 _ERROR_BODY_LIMIT = 1000
 
 
+DEFAULT_PROVIDERS = "deepinfra/fp8,inference-net/fp8,parasail/fp8"
+
+
 class LLMError(RuntimeError):
     """The endpoint failed or returned an unusable response."""
 
@@ -67,6 +70,8 @@ class OpenAICompatibleClient:
         if reasoning_effort is None:
             reasoning_effort = os.getenv("TRIALGUARD_LLM_REASONING_EFFORT", "none")
         self.reasoning_effort = reasoning_effort.strip()
+        providers = os.getenv("TRIALGUARD_LLM_PROVIDERS", DEFAULT_PROVIDERS)
+        self.providers = [p.strip() for p in providers.split(",") if p.strip()]
 
     def __enter__(self) -> "OpenAICompatibleClient":
         return self
@@ -97,6 +102,18 @@ class OpenAICompatibleClient:
         }
         if self.reasoning_effort:
             payload["reasoning_effort"] = self.reasoning_effort
+        if "openrouter.ai" in self.base_url:
+            # OpenRouter spreads one model over many hosts and quantizations, so
+            # temperature 0 alone gave different extractions run to run. Pinning
+            # one host with a fixed seed makes reruns comparable; the fallbacks
+            # only take over when the first host errors.
+            payload["seed"] = 0
+            if self.providers:
+                payload["provider"] = {
+                    "order": self.providers,
+                    "allow_fallbacks": True,
+                    "require_parameters": True,
+                }
 
         try:
             response = self._client.post(
