@@ -52,6 +52,8 @@ CROSSREF_WORKS = "https://api.crossref.org/works"
 TIMEOUT = 60.0
 MAPPING_THRESHOLD = 0.50
 MAPPING_FILENAME = "mapping.csv"
+ID_CACHE_FILENAME = "id_cache.json"
+RETRY_ATTEMPTS = 3
 MAPPING_HEADER = (
     "study",
     "nct_id",
@@ -112,7 +114,8 @@ _WHITESPACE = re.compile(r"\s+")
 class CompareRow:
     text: str
     role: str  # "primary" | "secondary" | "novel"
-    status: str = ""  # "reported" | "missing" | "insufficient" | "unmarked"
+    # "reported" | "missing" | "insufficient" | "unmarked" | "removed"
+    status: str = ""
     added: bool = False  # novel outcome silently added
 
 
@@ -156,8 +159,19 @@ class ImportReport:
 # --- assessment sheets ---------------------------------------------------
 
 
+_DASHES = re.compile(r"[\u2010-\u2015\u2212]")
+
+
 def _norm_header(value: str) -> str:
-    return _WHITESPACE.sub(" ", (value or "").replace("\xa0", " ").strip().lower())
+    """Lower-case and collapse spaces, treating every dash as a space.
+
+    COMPare's 2015-era sheets spell the same column with and without hyphens
+    (``Not declared as non-pre-specified`` vs ``non prespecified``), so matching
+    happens on a hyphen-free, space-collapsed key.
+    """
+    text = (value or "").replace("\xa0", " ")
+    text = _DASHES.sub("-", text).replace("-", " ")
+    return _WHITESPACE.sub(" ", text.strip().lower())
 
 
 def classify_status(header: str) -> str | None:
@@ -170,19 +184,19 @@ def classify_status(header: str) -> str | None:
     if not head:
         return None
     if (
-        "not declared as non-prespecified" in head
-        or "not reported as non-pre-specified" in head
-        or "not reported as not pre-specified" in head
+        "not declared as non prespecified" in head
+        or "not declared as non pre specified" in head
         or "not reported as non pre specified" in head
+        or "not reported as not pre specified" in head
         or head == "not reported"
     ):
         return "novel_missing"
-    if "non-pre-specified" in head or "non pre specified" in head or "non-prespecified" in head:
+    if "non pre specified" in head or "non prespecified" in head:
         return "novel_correct"
     if (
         "insufficient" in head
-        or "not sufficiently pre-specified" in head
-        or "not properly pre-specified" in head
+        or "not sufficiently pre specified" in head
+        or "not properly pre specified" in head
     ):
         return "insufficient"
     if "incorrectly reported" in head:
@@ -218,6 +232,11 @@ def _novel_added(marks: dict[str, str]) -> bool:
     if _is_yes(marks.get("novel_missing", "")):
         return True
     return _norm_header(marks.get("novel_correct", "")) == "no"
+
+
+def _removed_from_analysis(row: list[str]) -> bool:
+    """COMPare flags a row as excluded in whichever cell carries the note."""
+    return any("removed from analysis" in _norm_header(cell) for cell in row)
 
 
 def parse_sheet(text: str, study: str = "") -> CompareSheet:
@@ -272,13 +291,18 @@ def parse_sheet(text: str, study: str = "") -> CompareSheet:
             key = classify_status(header[index])
             if key and row[index].strip():
                 marks[key] = row[index].strip()
+        removed = _removed_from_analysis(row)
         if section == "novel":
             added = _novel_added(marks)
             sheet.rows.append(CompareRow(text=row[1].strip(), role="novel", added=added))
             sheet.novel_added += int(added)
         else:
             sheet.rows.append(
-                CompareRow(text=row[1].strip(), role=section, status=_row_status(marks))
+                CompareRow(
+                    text=row[1].strip(),
+                    role=section,
+                    status="removed" if removed else _row_status(marks),
+                )
             )
     sheet.novel_added = sum(1 for row in sheet.rows if row.role == "novel" and row.added)
     return sheet
@@ -303,24 +327,83 @@ def strip_timepoints(text: str) -> str:
     return cleaned.rstrip(" .,;:")
 
 
+# "Number of participants with..." framing is shared by nearly every registered
+# outcome, so it must not lift an otherwise weak match over the threshold.
+_FRAMING_TOKENS = frozenset(
+    {
+        "patient",
+        "participant",
+        "subject",
+        "proportion",
+        "percentage",
+        "percent",
+        "number",
+        "count",
+    }
+)
+# One side is routinely a verbose restatement of the other, but containment is only
+# allowed to lift a score when the shorter side is (almost) entirely covered. A
+# short COMPare row that is merely a subset of a longer, more specific CT.gov
+# outcome ("Incident CKD" vs "CKD participants with 50% eGFR decline") is a
+# different outcome, not a restatement.
+_CONTAINMENT_FLOOR = 0.80
+
+_SVR_PHRASE = re.compile(r"\bsustained\s+virolog(?:ic|ical)\s+responses?\b", re.I)
+_SVR_NUMBER = re.compile(r"\bsvr\s*[- ]?(\d{1,2})\b", re.I)
+_SVR_WEEKS = re.compile(r"\bsvr\s+(?:at\s+)?(\d{1,2})\s*(?:weeks?|wks?)\b", re.I)
+
+
+def _normalise_svr(text: str) -> str:
+    """SVR is the abbreviation the papers and CT.gov both use; expand to it."""
+    return _SVR_PHRASE.sub("SVR", text or "")
+
+
+def _svr_numbers(text: str) -> set[int]:
+    text = _BRACKET.sub(" ", _normalise_svr(text or ""))
+    numbers = {int(match.group(1)) for match in _SVR_NUMBER.finditer(text)}
+    numbers.update(int(match.group(1)) for match in _SVR_WEEKS.finditer(text))
+    return numbers
+
+
 def _tokens(text: str) -> frozenset[str]:
-    return canon._tokens(canon._canonical_text(strip_timepoints(text)))
+    cleaned = _normalise_svr(strip_timepoints(text))
+    tokens = set(canon._tokens(canon._canonical_text(cleaned)))
+    # strip_timepoints drops the trailing "(SVR4)" / "(SVR12)" clause; the
+    # timepoint abbreviation is a real, discriminating token.
+    tokens.update(f"svr{number}" for number in _svr_numbers(text))
+    return frozenset(tokens - _FRAMING_TOKENS)
+
+
+def _svr_tokens(tokens: Iterable[str]) -> frozenset[str]:
+    return frozenset(token for token in tokens if re.fullmatch(r"svr\d+", token))
+
+
+def timepoints(text: str) -> frozenset[int]:
+    """Explicit timepoints in days, including SVR4/SVR12/SVR24 abbreviations."""
+    cleaned = _BRACKET.sub(" ", text or "")
+    # "Baseline"/"Day 1" is a reference point, not a contradicting timepoint.
+    days = {day for day in canon.timepoint_days(cleaned) if day > 1}
+    days.update(7 * number for number in _svr_numbers(text))
+    return frozenset(days)
 
 
 def similarity(left: str, right: str) -> float:
     """Deterministic canonical-token score in [0, 1].
 
-    Token F1 is the base score. When both sides have at least two content tokens,
-    a containment score (shared / smaller side) is allowed to lift it: one side is
-    routinely a verbose CT.gov restatement of the other ("Overall survival" vs
-    "Overall Survival (OS) Time in Months for All Randomized Participants").
+    Token F1 is the base score. Containment (shared / smaller side) lifts it when
+    one side restates the other, but only when the shorter side is nearly fully
+    covered. Rows sharing an SVR timepoint token (SVR4/SVR12/SVR24) are the same
+    outcome expressed with different wording and score at least 0.9.
     """
     a, b = _tokens(left), _tokens(right)
     f1 = canon._token_f1(a, b)
     if len(a) >= 2 and len(b) >= 2:
         shared = len(a & b)
         containment = shared / min(len(a), len(b))
-        f1 = max(f1, 0.95 * containment)
+        if containment >= _CONTAINMENT_FLOOR:
+            f1 = max(f1, 0.95 * containment)
+    if _svr_numbers(left) & _svr_numbers(right):
+        f1 = max(f1, 0.90)
     return f1
 
 
@@ -334,13 +417,25 @@ def map_sheet(
     mapped: list[MappedRow] = []
     unmapped: list[MappedRow] = []
     for row in sheet.rows:
-        if row.role not in ("primary", "secondary"):
+        if row.role not in ("primary", "secondary") or row.status == "removed":
             continue
+        row_timepoints = timepoints(row.text)
         candidates = [item for item in registered if item["role"] == row.role]
         best_score = 0.0
         best: dict[str, str] | None = None
         for item in sorted(candidates, key=lambda entry: entry["registered_id"]):
-            score = similarity(row.text, item["measure"] or item["description"])
+            if row_timepoints:
+                outcome_timepoints = timepoints(
+                    " ".join((item["time_frame"], item["measure"]))
+                )
+                if outcome_timepoints and not (row_timepoints & outcome_timepoints):
+                    # A row at 4 weeks cannot answer an outcome measured at Week 24.
+                    continue
+            score = similarity(row.text, item["measure"])
+            if item["description"]:
+                # CT.gov often registers a generic measure ("Primary Efficacy
+                # Endpoint") and states the real outcome in the description.
+                score = max(score, similarity(row.text, item["description"]))
             if score > best_score:
                 best_score, best = score, item
         if best is not None and best_score >= MAPPING_THRESHOLD:
@@ -454,6 +549,34 @@ def _year(text: str) -> str:
     return match.group(0) if match else ""
 
 
+def request_json(
+    client: httpx.Client, url: str, params: dict[str, Any]
+) -> dict[str, Any]:
+    """GET JSON, retrying timeouts, 429 and 5xx three times with backoff.
+
+    Any other error, or a transient error on the last attempt, propagates: a failed
+    lookup must fail loudly instead of silently blanking pmid/pmcid/pub_date.
+    """
+    for attempt in range(RETRY_ATTEMPTS):
+        try:
+            response = client.get(
+                url, params=params, headers={"User-Agent": TOOL_UA}, timeout=TIMEOUT
+            )
+        except httpx.TimeoutException:
+            if attempt + 1 >= RETRY_ATTEMPTS:
+                raise
+            time.sleep(2**attempt)
+            continue
+        if response.status_code == 429 or response.status_code >= 500:
+            if attempt + 1 >= RETRY_ATTEMPTS:
+                response.raise_for_status()
+            time.sleep(2**attempt)
+            continue
+        response.raise_for_status()
+        return response.json()
+    raise RuntimeError(f"unreachable retry state for {url}")
+
+
 def crossref_doi(
     client: httpx.Client, title: str, journal: str, year: str
 ) -> str:
@@ -466,11 +589,9 @@ def crossref_doi(
     }
     if year:
         params["filter"] = f"from-pub-date:{year}"
-    response = client.get(
-        CROSSREF_WORKS, params=params, headers={"User-Agent": TOOL_UA}, timeout=TIMEOUT
-    )
-    response.raise_for_status()
-    for item in (response.json().get("message") or {}).get("items") or []:
+    for item in (request_json(client, CROSSREF_WORKS, params).get("message") or {}).get(
+        "items"
+    ) or []:
         titles = item.get("title") or []
         if titles and _same_title(str(titles[0]), title):
             return str(item.get("DOI") or "").lower()
@@ -480,19 +601,17 @@ def crossref_doi(
 def europepmc_title_doi(client: httpx.Client, title: str) -> str:
     if not title or len(_compact_key(title)) < 12:
         return ""
-    response = client.get(
+    payload = request_json(
+        client,
         EUROPEPMC_SEARCH,
-        params={
+        {
             "query": f'TITLE:"{title}"',
             "format": "json",
             "resultType": "core",
             "pageSize": 10,
         },
-        headers={"User-Agent": TOOL_UA},
-        timeout=TIMEOUT,
     )
-    response.raise_for_status()
-    for result in (response.json().get("resultList") or {}).get("result") or []:
+    for result in (payload.get("resultList") or {}).get("result") or []:
         if _same_title(str(result.get("title") or ""), title):
             return str(result.get("doi") or "").lower()
     return ""
@@ -528,19 +647,17 @@ def lookup_ids(client: httpx.Client, doi: str) -> dict[str, str]:
     """PMID/PMCID/journal/first-publication date for a DOI from Europe PMC."""
     if not doi:
         return {}
-    response = client.get(
+    payload = request_json(
+        client,
         EUROPEPMC_SEARCH,
-        params={
+        {
             "query": f'DOI:"{doi}"',
             "format": "json",
             "resultType": "core",
             "pageSize": 3,
         },
-        headers={"User-Agent": TOOL_UA},
-        timeout=TIMEOUT,
     )
-    response.raise_for_status()
-    for result in (response.json().get("resultList") or {}).get("result") or []:
+    for result in (payload.get("resultList") or {}).get("result") or []:
         if str(result.get("doi") or "").lower() != doi.lower():
             continue
         journal_info = result.get("journalInfo") or {}
@@ -551,6 +668,32 @@ def lookup_ids(client: httpx.Client, doi: str) -> dict[str, str]:
             "pub_date": str(result.get("firstPublicationDate") or result.get("pubYear") or ""),
         }
     return {}
+
+
+def load_id_cache(path: Path) -> dict[str, dict[str, str]]:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        str(key).lower(): dict(value)
+        for key, value in data.items()
+        if isinstance(value, dict)
+    }
+
+
+def _save_id_cache(path: Path, cache: dict[str, dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(
+        json.dumps(dict(sorted(cache.items())), indent=1, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    temp.replace(path)
 
 
 def paper_open_access(client: httpx.Client, pmcid: str) -> bool:
@@ -692,6 +835,32 @@ def import_compare(
             continue
         grouped.setdefault(registry_id.upper(), []).append(sheet)
 
+    cache_path = compare_dir / ID_CACHE_FILENAME
+    id_cache = load_id_cache(cache_path)
+    # Keep a resolved open_access value instead of re-probing Europe PMC: the
+    # full-text check is slow and transiently flaky, and a rerun must be offline
+    # and byte-identical. --refresh-open-access is the deliberate recompute.
+    previous_rows = [
+        row
+        for row in _read_rows(bench_dir / "gold_trials.csv")
+        if row.get("source") == "compare"
+    ]
+    previous_open_access = {
+        row.get("nct_id", ""): row.get("open_access", "") for row in previous_rows
+    }
+    previous_doi = {
+        row.get("nct_id", ""): row.get("doi", "") for row in previous_rows
+    }
+
+    def ids_for(target_doi: str) -> dict[str, str]:
+        key = target_doi.lower()
+        if key in id_cache:
+            return id_cache[key]
+        ids = lookup_ids_fn(client, target_doi)
+        id_cache[key] = ids
+        _save_id_cache(cache_path, id_cache)
+        return ids
+
     trial_rows: list[dict[str, str]] = []
     outcome_rows: list[dict[str, str]] = []
     mapping_rows: list[MappedRow] = []
@@ -742,8 +911,13 @@ def import_compare(
         title = first.title or entry.get("trialtitle", "")
         journal = entry.get("journalname", "") or first.journal
         year = _year(entry.get("publicationdate", "") or first.publication_date)
-        doi, doi_source = resolve_doi_fn(client, links, title, journal, year)
-        ids = lookup_ids_fn(client, doi) if doi else {}
+        if previous_doi.get(nct_id):
+            # Already pinned: do not re-derive the DOI from Crossref/Europe PMC on a
+            # rerun, so the import stays offline and reproducible.
+            doi, doi_source = previous_doi[nct_id], "cached"
+        else:
+            doi, doi_source = resolve_doi_fn(client, links, title, journal, year)
+        ids = ids_for(doi) if doi else {}
         pmcid = ids.get("pmcid", "")
         print(
             f"[{nct_id}] {len(labels)} gold rows, doi={doi or '-'} "
@@ -751,8 +925,9 @@ def import_compare(
             file=sys.stderr,
             flush=True,
         )
-        open_access = "0"
-        if pmcid:
+        known_open_access = previous_open_access.get(nct_id, "")
+        open_access = known_open_access if known_open_access in ("0", "1") else "0"
+        if pmcid and known_open_access not in ("0", "1"):
             pending_oa.append((nct_id, pmcid))
 
         if doi:
@@ -772,6 +947,7 @@ def import_compare(
             "pmid": ids.get("pmid", ""),
             "pmcid": pmcid,
             "doi": doi,
+            "audit_nct": "",
             "journal": journal,
             "pub_date": ids.get("pub_date", "")
             or parse_publication_date(entry.get("publicationdate", ""))
@@ -802,6 +978,18 @@ def import_compare(
 
         report.trials.append(nct_id)
 
+    # A single publication can report two registrations (COMPare 19A/19B share one
+    # DOI). Resolving the DOI always lands on the first NCT, so pin those trials to
+    # their own registry id; the paper they resolve to is the same publication.
+    doi_counts: dict[str, int] = {}
+    for row in trial_rows:
+        if row["doi"]:
+            doi_counts[row["doi"]] = doi_counts.get(row["doi"], 0) + 1
+    for row in trial_rows:
+        if row["doi"] and doi_counts[row["doi"]] > 1:
+            row["audit_nct"] = row["nct_id"]
+            row["notes"] += "; shared doi, audited by own nct"
+
     if pending_oa:
         # Full-text fetches are slow (Europe PMC can take ~60 s), so resolve them
         # concurrently; the gold rows themselves stay deterministic.
@@ -821,6 +1009,9 @@ def import_compare(
         )
 
     _merge_outputs(bench_dir, trial_rows, outcome_rows)
+    report.open_access = sorted(
+        row["nct_id"] for row in trial_rows if row.get("open_access") == "1"
+    )
     _write_mapping(compare_dir / MAPPING_FILENAME, mapping_rows)
     report.low_scores = sorted(
         [row for row in mapping_rows if row.registered_id],
@@ -839,6 +1030,25 @@ def _merge_outputs(
     compare_ids = {
         row.get("nct_id", "") for row in old_trials if row.get("source") == "compare"
     }
+    # A rerun must not invalidate an already-frozen split (split.sha256) or flip
+    # open_access when Europe PMC is flaky. Both are recomputed explicitly:
+    # split.py for the split, --refresh-open-access for the full-text check.
+    old_splits = {
+        row.get("nct_id", ""): row.get("split", "")
+        for row in old_trials
+        if row.get("source") == "compare"
+    }
+    old_open_access = {
+        row.get("nct_id", ""): row.get("open_access", "")
+        for row in old_trials
+        if row.get("source") == "compare"
+    }
+    for row in trial_rows:
+        nct_id = row.get("nct_id", "")
+        if not row.get("split"):
+            row["split"] = old_splits.get(nct_id, "")
+        if old_open_access.get(nct_id) in ("0", "1"):
+            row["open_access"] = old_open_access[nct_id]
     trials = [row for row in old_trials if row.get("source") != "compare"]
     outcomes = [
         row
@@ -879,18 +1089,61 @@ def _print_report(report: ImportReport) -> None:
             )
 
 
+def refresh_open_access(
+    bench_dir: Path,
+    client: httpx.Client,
+    *,
+    open_access_fn=paper_open_access,
+) -> tuple[int, int]:
+    """Recompute only ``open_access`` with the current paper parser.
+
+    Every other column (including a frozen ``split``) is preserved. Returns
+    (open-access trials, total trials).
+    """
+    bench_dir = Path(bench_dir)
+    path = bench_dir / "gold_trials.csv"
+    rows = _read_rows(path)
+    pmcids = sorted({row.get("pmcid", "") for row in rows if row.get("pmcid")})
+    if pmcids:
+        with ThreadPoolExecutor(max_workers=min(4, len(pmcids))) as pool:
+            opened = dict(
+                zip(
+                    pmcids,
+                    pool.map(lambda pmcid: open_access_fn(client, pmcid), pmcids),
+                )
+            )
+    else:
+        opened = {}
+    count = 0
+    for row in rows:
+        if row.get("pmcid"):
+            row["open_access"] = "1" if opened.get(row["pmcid"]) else "0"
+        count += row.get("open_access") == "1"
+    _write_rows(path, TRIALS_HEADER, rows)
+    return count, len(rows)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--compare-dir", type=Path, default=Path(__file__).resolve().parent / "compare"
     )
     parser.add_argument("--bench-dir", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument(
+        "--refresh-open-access",
+        action="store_true",
+        help="recompute only the open_access column (keeps split and every other column)",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     with httpx.Client() as client:
+        if args.refresh_open_access:
+            count, total = refresh_open_access(args.bench_dir, client)
+            print(f"open access: {count} of {total} trials")
+            return 0
         report = import_compare(args.compare_dir, args.bench_dir, client)
     _print_report(report)
     return 0

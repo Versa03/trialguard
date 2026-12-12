@@ -49,6 +49,9 @@ MASTER_COLUMNS = (
 
 _SHEET_ID = re.compile(r"/spreadsheets/d/([A-Za-z0-9_-]+)")
 _GID = re.compile(r"[#&?]gid=(\d+)")
+# COMPare's master sheet sometimes links a sheet via drive.google.com/open?id=...
+# The same id is publicly exportable through the /spreadsheets/d/<id>/export path.
+_OPEN_ID = re.compile(r"[?&]id=([A-Za-z0-9_-]{20,})")
 
 
 @dataclass
@@ -87,15 +90,17 @@ def parse_master(raw: str | dict[str, Any]) -> list[dict[str, str]]:
 def sheet_target(link: str) -> tuple[str, str] | None:
     """Return (spreadsheet id, gid) for a Google Sheets link, else None.
 
-    Links served from ``drive.google.com`` or ``docs.google.com/open`` have no
-    ``/spreadsheets/d/<id>`` path; COMPare's own site treats them as unavailable,
-    so do we.
+    Most links carry a ``/spreadsheets/d/<id>`` path. The rest use a Drive
+    ``open?id=<id>`` form; the same id exports as CSV with gid 0.
     """
     match = _SHEET_ID.search(link or "")
-    if not match:
-        return None
-    gid = _GID.search(link or "")
-    return match.group(1), gid.group(1) if gid else "0"
+    if match:
+        gid = _GID.search(link or "")
+        return match.group(1), gid.group(1) if gid else "0"
+    match = _OPEN_ID.search(link or "")
+    if match:
+        return match.group(1), "0"
+    return None
 
 
 def sheet_filename(study_id: str) -> str:
@@ -186,11 +191,15 @@ def fetch_compare(
             report.skipped.append(study)
             report.unavailable.pop(study, None)
             continue
-        if not refresh and study in report.unavailable:
-            # A recorded private/missing sheet is not retried until --refresh.
-            report.skipped.append(study)
-            continue
         target = sheet_target(entry["linktoassessment"])
+        if not refresh and study in report.unavailable:
+            # A recorded private/401 sheet is not retried until --refresh. A former
+            # no_link becomes a target now that Drive open?id=<id> links export, so
+            # retry those.
+            previous = report.unavailable[study].get("reason")
+            if not (previous == "no_link" and target is not None):
+                report.skipped.append(study)
+                continue
         if target is None:
             report.unavailable[study] = {
                 "reason": "no_link",

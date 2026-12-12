@@ -47,6 +47,7 @@ TRIALS_COLUMNS = {
     "pmid",
     "pmcid",
     "doi",
+    "audit_nct",
     "journal",
     "pub_date",
     "split",
@@ -619,7 +620,13 @@ def run(
         outcomes = outcomes_by_trial.get(nct_id, [])
         # Audit the paper COMPare actually assessed (DOI/PMID when known), not
         # whatever RESULT reference the resolver finds for the NCT id today.
-        identifier = (trial.get("doi") or trial.get("pmid") or nct_id).strip()
+        # A publication shared by two registrations (COMPare 19A/19B) pins the
+        # audit to the trial's own NCT id; the resolver still returns the pinned
+        # paper because both registrations cite it.
+        audit_nct = (trial.get("audit_nct") or "").strip()
+        identifier = (
+            audit_nct or trial.get("doi") or trial.get("pmid") or nct_id
+        ).strip()
         pdf, pdf_problem = _pdf_for(trial, config)
         if pdf_problem:
             skipped.append({"nct_id": nct_id, "reason": pdf_problem})
@@ -666,8 +673,15 @@ def run(
         coarse = trial.get("source") == COARSE_SOURCE
         pred_counts = _predicted_counts(first.decisions, registered)
         if coarse:
-            # COMPare's trial-level verdict is "was any primary outcome missing?".
-            pred_discrepant = "MISSING_PRIMARY" in registered.values()
+            # COMPare's trial-level verdict is "was any primary outcome missing?",
+            # but gold_discrepant only sees outcomes that have a gold row. Keep the
+            # prediction symmetric: a MISSING_PRIMARY on an unlabelled registered
+            # outcome must not manufacture a false positive.
+            gold_ids = {row["registered_id"] for row in outcomes}
+            pred_discrepant = any(
+                registered.get(registered_id) == "MISSING_PRIMARY"
+                for registered_id in gold_ids
+            )
         else:
             pred_discrepant = bool(first.discrepant)
 

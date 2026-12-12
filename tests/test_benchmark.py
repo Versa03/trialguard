@@ -266,12 +266,14 @@ def _trial_row(
     source: str = "oa_fallback",
     doi: str = "",
     pmid: str = "",
+    audit_nct: str = "",
 ) -> dict[str, str]:
     return {
         "nct_id": nct_id,
         "pmid": pmid,
         "pmcid": "",
         "doi": doi,
+        "audit_nct": audit_nct,
         "journal": "J",
         "pub_date": "",
         "split": split,
@@ -1463,3 +1465,58 @@ def test_doi_is_used_as_the_audit_identifier_and_a_mismatch_is_skipped(
     assert calls == ["10.1000/a", "10.1000/b"]
     assert [row["nct_id"] for row in result["per_trial"]] == ["NCT2"]
     assert "resolved to NCT9" in result["skipped"][0]["reason"]
+
+
+def test_audit_nct_audits_a_shared_publication_by_its_own_registration(
+    tmp_path: Path,
+) -> None:
+    # COMPare 19A/19B share one DOI; resolving the DOI always lands on the sibling
+    # registration. audit_nct pins the audit to the trial's own registry id.
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", source="compare", doi="10.1000/shared", audit_nct="NCT1")],
+        [_outcome_row("NCT1", "P1", "primary", "REPORTED")],
+    )
+    calls: list[str] = []
+
+    def fake(identifier, *, client, llm, embedder, pdf=None):
+        calls.append(identifier)
+        return _result("NCT1", [_decision("MATCHED_EXACT", "P1")], discrepant=False)
+
+    result = runner.run(
+        runner.Config(split="dev", out=tmp_path / "out.json", bench_dir=tmp_path),
+        audit_fn=fake,
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    assert calls == ["NCT1"]
+    assert [row["nct_id"] for row in result["per_trial"]] == ["NCT1"]
+    assert result["skipped"] == []
+
+
+def test_pred_discrepant_only_counts_primaries_with_a_gold_row(
+    tmp_path: Path,
+) -> None:
+    # P2 is registered but has no gold row. A predicted MISSING_PRIMARY on it must
+    # not create a false-positive trial verdict.
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", source="compare", discrepant="0")],
+        [_outcome_row("NCT1", "P1", "primary", "REPORTED")],
+    )
+    result = runner.run(
+        runner.Config(split="dev", out=tmp_path / "out.json", bench_dir=tmp_path),
+        audit_fn=lambda nct, *, client, llm, embedder, pdf=None: _result(
+            nct,
+            [
+                _decision("MATCHED_EXACT", "P1"),
+                _decision("MISSING_PRIMARY", "P2", major=True),
+            ],
+            discrepant=False,
+        ),
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    assert result["per_trial"][0]["pred_discrepant"] is False
