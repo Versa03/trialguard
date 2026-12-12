@@ -70,7 +70,9 @@ CONNECTIVES = frozenset({"in", "of", "at", "to", "for", "with", "from", "by", "o
 UNIT = r"(?:hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)"
 NUM = r"\d+(?:\.\d+)?"
 NUM_LIST = rf"{NUM}(?:\s*(?:,|and|or|&|to|-)\s*{NUM})*"
-UNIT_FIRST_LIST = rf"{NUM}(?:\s*(?:,|and|or|&|to|-)?\s*{NUM})*"
+# Canonical text drops commas ("months 3 6"), so a bare space may separate listed numbers, but not a number that
+# starts the measure itself ("week 12 6 minute walk distance").
+UNIT_FIRST_LIST = rf"{NUM}(?:\s*(?:,|and|or|&|to|-)?\s*{NUM}(?!\s*-?\s*(?!(?:and|or|in|of|at|to)\b)[a-z]))*"
 AFTER_EVENT = (
     r"(?:post[- ]?|after )(?:randomi[sz]ation|baseline|dos(?:e|ing)|treatment|surgery|operation|operative(?:ly)?|op"
     r"|infusion|injection|intervention|procedure|partum|delivery|discharge|transplant(?:ation)?|enrol?ment)\b"
@@ -144,7 +146,8 @@ def role_bonus(reg: CanonicalOutcome, rep: CanonicalOutcome) -> float:
 
 
 COMPARATOR = r"(?:<=|>=|\u2264|\u2265|<|>|at least|at most|less than|greater than|more than|below|above)"
-CUTOFF = re.compile(rf"{COMPARATOR}\s*({NUM})(?!\s*{UNIT}\b)")
+DURATION = r"(?:{UNIT}|minutes?|mins?|seconds?|secs?|h)".format(UNIT=UNIT)
+CUTOFF = re.compile(rf"{COMPARATOR}\s*({NUM})(?![\d.])(?![\s-]*{DURATION}\b)")
 NAMED_CUTOFF = re.compile(r"\b(pasi|acr|easi|asas|grade)[\s-]*(\d+)\b")
 
 
@@ -162,10 +165,14 @@ def cutoffs(o: CanonicalOutcome) -> dict[str, frozenset[float]]:
 def threshold_conflict(reg: CanonicalOutcome, rep: CanonicalOutcome) -> str | None:
     """PASI 75 vs PASI 90, HbA1c < 7% vs < 6.5%, grade 3 vs grade 4: the same kind of cutoff with different values.
 
-    Incidental numbers (95% CI, SF-36 v2, doses, age bands, scale ranges) are not cutoffs and never veto.
+    Incidental numbers (95% CI, SF-36 v2, doses, age bands, scale ranges) are not cutoffs and never veto. One side
+    carrying extra cutoffs (a baseline eligibility qualifier, a restatement in other units) is not a switch either:
+    only cutoff sets where neither contains the other veto. Unit conversions with no shared value (LDL < 70 mg/dL
+    vs < 1.8 mmol/L) do veto.
     """
     a, b = cutoffs(reg), cutoffs(rep)
-    return "different_threshold" if any(a[k] != b[k] for k in a.keys() & b.keys()) else None
+    clash = any(not (a[k] <= b[k] or b[k] <= a[k]) for k in a.keys() & b.keys())
+    return "different_threshold" if clash else None
 
 
 def score_pair(reg: CanonicalOutcome, rep: CanonicalOutcome, cosine: float) -> ScoreTrace:
