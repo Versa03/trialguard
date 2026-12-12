@@ -9,6 +9,19 @@
       "phrases": ["per patient", "per participant", "per subject", "number of episodes", "number of events", "episodes of", "number of exacerbations", "exacerbations per", "annualised relapse rate"]
     },
     {
+      "class": "binary",
+      "phrases": [
+        "proportion of patients", "proportion of participants", "proportion of subjects",
+        "percentage of patients", "percentage of participants", "percentage of subjects",
+        "number of patients", "number of participants", "number of subjects",
+        "percentage with", "proportion with",
+        "patients with", "participants with", "subjects with",
+        "achieving", "achieved", "responder",
+        "incidence", "risk of", "odds", "remission",
+        "response rate", "cure rate", "event rate"
+      ]
+    },
+    {
       "class": "continuous",
       "phrases": [
         "mean change", "median change", "change in", "change from baseline", "change from",
@@ -21,7 +34,7 @@
       "class": "binary",
       "phrases": [
         "proportion", "percentage", "percent", "rate", "incidence",
-        "number of participants", "number of patients", "risk", "odds", "response", "remission"
+        "risk", "odds", "response", "remission"
       ]
     }
   ]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from trialguard.canon import (
+    _singular,
     canonicalize_registered,
     canonicalize_reported,
     conflict,
@@ -120,7 +121,63 @@ CONFLICT_PAIRS = [
     ("death", "hospitalisation", "mortality_vs_hospitalisation"),
 ]
 
+# Wave-1 dual-concept repros. Every one of these fired a veto on f896783 when
+# compared with itself (or with its equivalent partner).
+DUAL_CONCEPT_TEXTS = [
+    "systolic and diastolic blood pressure",
+    "safety and efficacy of drug X",
+    "incidence of recurrent stroke",
+    "LDL and HDL cholesterol",
+    "incidence of relapse",
+]
+DUAL_CONCEPT_PAIRS = [
+    ("systolic and diastolic blood pressure", "systolic and diastolic blood pressure"),
+    ("safety and efficacy of drug X", "safety and efficacy of drug X"),
+    ("incidence of recurrent stroke", "incidence of recurrent stroke"),
+    ("LDL and HDL cholesterol", "LDL and HDL cholesterol"),
+    ("incidence of relapse", "incidence of relapse"),
+    ("incidence of relapse", "relapse rate"),
+]
+
+SINGULARS = [
+    ("diseases", "disease"),
+    ("doses", "dose"),
+    ("responses", "response"),
+    ("relapses", "relapse"),
+    ("cases", "case"),
+    ("causes", "cause"),
+    ("diagnoses", "diagnosis"),
+    ("metastases", "metastasis"),
+    ("analyses", "analysis"),
+    ("processes", "process"),
+    ("diabetes", "diabetes"),
+    ("status", "status"),
+    ("process", "process"),
+    ("analysis", "analysis"),
+    ("aids", "aids"),
+    ("sepsis", "sepsis"),
+    ("pancreatitis", "pancreatitis"),
+    ("mass", "mass"),
+    ("glasses", "glasses"),
+]
+
 TIMEPOINTS = [
+    ("12-month", [365]),
+    ("6-month", [183]),
+    ("24-week", [168]),
+    ("30-day", [30]),
+    ("2-year", [730]),
+    ("24-hour", [1]),
+    ("12-month follow-up", [365]),
+    ("a 6-month visit", [183]),
+    ("Months 11 and 12", [335, 365]),
+    ("Weeks 24 and 26", [168, 182]),
+    ("Weeks 50 and 52", [350, 364]),
+    ("Days 28 and 30", [28, 30]),
+    ("Days 10, 11, 12, 13, 14", [10, 11, 12, 13, 14]),
+    ("Weeks: 4, 12 and 24.", [28, 84, 168]),
+    ("30d, 6m, 12m, 2yr", [30, 183, 365, 730]),
+    ("Phase 2 H", []),
     ("at 3, 6 and 12 months", [91, 183, 365]),
     ("Baseline, week 12", [84]),
     ("24 hours", [1]),
@@ -156,6 +213,30 @@ TIMEPOINTS = [
 ]
 
 METRICS = [
+    # Live CT.gov wave-4 repros: binary framing outranks a continuous noun
+    # that sits inside the condition.
+    (
+        "Percentage of Participants With an HbA1c target value of < 7.0% or \u2264 6.5%",
+        MetricClass.BINARY,
+    ),
+    (
+        "Number of Participants From Randomisation to First Occurrence of Onset of "
+        "Persistent 50% or More Reduction in eGFR",
+        MetricClass.BINARY,
+    ),
+    ("Percentage of Participants With eGFR Decline >= 40%", MetricClass.BINARY),
+    ("Proportion of Participants With a >= 40% Reduction in eGFR", MetricClass.BINARY),
+    ("Proportion of Participants With Onset of Persistent eGFR Reduction", MetricClass.BINARY),
+    ("Proportion of Participants With a Change in POPC Score", MetricClass.BINARY),
+    ("Proportion of Participants With a Change in PCPC Score", MetricClass.BINARY),
+    ("Proportion of participants with >= 50% change in pain score", MetricClass.BINARY),
+    ("Percentage of patients achieving a >= 2-point change in score", MetricClass.BINARY),
+    ("Proportion of participants with HbA1c level < 7%", MetricClass.BINARY),
+    # Plural forms of continuous nouns.
+    ("HbA1c levels", MetricClass.CONTINUOUS),
+    ("Pain scores", MetricClass.CONTINUOUS),
+    ("Plasma concentrations", MetricClass.CONTINUOUS),
+    ("Blood glucose values", MetricClass.CONTINUOUS),
     ("proportion of patients achieving response", MetricClass.BINARY),
     ("percentage with HbA1c < 7%", MetricClass.BINARY),
     ("incidence of stroke", MetricClass.BINARY),
@@ -235,9 +316,28 @@ def test_identical_outcomes_are_never_vetoed() -> None:
     texts = {text for pair in EQUIVALENT_PAIRS for text in pair}
     texts |= {left for left, _, _ in CONFLICT_PAIRS}
     texts |= {right for _, right, _ in CONFLICT_PAIRS}
+    texts |= set(DUAL_CONCEPT_TEXTS)
     for text in sorted(texts):
         item = registered(text)
         assert conflict(item, item) is None, text
+
+
+@pytest.mark.parametrize(("left", "right"), DUAL_CONCEPT_PAIRS)
+def test_dual_concept_outcomes_are_never_vetoed(left: str, right: str) -> None:
+    assert conflict(registered(left, "P1"), registered(right, "P2")) is None
+
+
+@pytest.mark.parametrize(("word", "expected"), SINGULARS)
+def test_singular_handles_es_and_ses_nouns(word: str, expected: str) -> None:
+    assert _singular(word) == expected
+
+
+def test_major_or_minor_bleeding_is_not_a_conflict() -> None:
+    # A side that names both concepts is not a major-vs-minor distinction.
+    assert (
+        conflict(registered("Major or minor bleeding"), registered("Major bleeding", "P2"))
+        is None
+    )
 
 
 def test_non_serious_adverse_events_do_not_match_plain_adverse_events() -> None:
@@ -398,10 +498,11 @@ def test_composite_of_x_or_y_is_a_composite() -> None:
 
 def test_composite_components_are_not_parsed_from_description_prose() -> None:
     item = registered(
-        "MACE",
+        "Composite of MI, stroke, and CV death",
         description="Events were adjudicated centrally. Death adjudicated by committee.",
     )
     assert item.is_composite
+    assert is_component_of(item, registered("myocardial infarction", "S1"))
     assert not any("adjudicated" in component for component in item.components)
 
 
@@ -447,6 +548,13 @@ def test_plain_outcome_is_not_a_composite_and_has_no_components() -> None:
         ("oral drug per os", "per os", "overall survival"),
         ("visual acuity (OS)", "visual acuity", "overall survival"),
         ("SF-36 BP", "bodily pain", "blood pressure"),
+        ("SF-36 bodily pain (BP)", "bodily pain", "blood pressure"),
+        ("BCVA in OS", "bcva", "overall survival"),
+        (
+            "Assisted reproductive technology (ART)",
+            "assisted reproductive technology",
+            "antiretroviral",
+        ),
         ("cost cap", "cost cap", "community acquired pneumonia"),
         ("state of the art", "state of the art", "antiretroviral"),
     ],

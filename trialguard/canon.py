@@ -40,9 +40,31 @@ _UNIT_ALIASES = {
     "yrs": "years",
     "hr": "hours",
     "hrs": "hours",
-    "h": "hours",
 }
-_UNIT_ABBREVIATION = re.compile(r"(?<![a-z0-9])(wk|wks|mo|mos|yr|yrs|hr|hrs|h)(?![a-z0-9])")
+_UNIT_ABBREVIATION = re.compile(r"(?<![a-z0-9])(wk|wks|mo|mos|yr|yrs|hr|hrs)(?![a-z0-9])")
+# "30d", "6m", "2yr", "24h": a number glued to its unit. No whitespace is
+# allowed for the single-letter forms, so "Phase 2 H" never becomes hours.
+_ATTACHED_UNIT = re.compile(r"(\d+(?:\.\d+)?)(wks?|mos?|yrs?|hrs?|h|d|m)(?![a-z])")
+_ATTACHED_UNITS = {
+    "wk": "weeks",
+    "wks": "weeks",
+    "mo": "months",
+    "mos": "months",
+    "yr": "years",
+    "yrs": "years",
+    "hr": "hours",
+    "hrs": "hours",
+    "h": "hours",
+    "d": "days",
+    "m": "months",
+}
+# "12-month", "24-week": a hyphen between a number and its unit is a space.
+_HYPHEN_UNIT = re.compile(
+    r"(\d+(?:\.\d+)?)\s*[-\u2013\u2014]\s*"
+    r"(?=(?:hours?|days?|weeks?|months?|years?|wks?|mos?|yrs?|hrs?)\b)"
+)
+# "Weeks: 4, 12 and 24": a colon introduced by the unit is list glue.
+_UNIT_COLON = re.compile(r"\b(hours?|days?|weeks?|months?|years?)\s*:\s*")
 _TOKEN = re.compile(r"\d+(?:\.\d+)?|[a-z]+|[^\sa-z0-9]")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _WORD = re.compile(r"[a-z]+")
@@ -151,6 +173,10 @@ def _expand_ambiguous_acronyms(text: str) -> str:
         ) -> str:
             before = re.sub(r"[^a-z0-9]+$", "", text[: match.start()].lower())
             for context, context_expansion in contexts:
+                # Multi-word/domain contexts ("sf-36", "assisted reproductive")
+                # sit before intervening words: "SF-36 bodily pain (BP)".
+                if (" " in context or "-" in context) and context in before:
+                    return context_expansion
                 if before.endswith(context):
                     return context_expansion
             return expansion
@@ -190,12 +216,40 @@ def _singular_exceptions() -> frozenset[str]:
     return frozenset(_load("synonyms.json")["singular_exceptions"])
 
 
+# Greek plurals in -ses whose singular is -sis, e.g. diagnoses -> diagnosis.
+# "doses"/"cases"/"causes" are ordinary -se nouns and must not take this path.
+_GREEK_SIS_SINGULARS = frozenset(
+    {
+        "analysis",
+        "apoptosis",
+        "cirrhosis",
+        "diagnosis",
+        "fibrosis",
+        "metastasis",
+        "necrosis",
+        "nephrosis",
+        "prognosis",
+        "psychosis",
+        "sclerosis",
+        "sepsis",
+        "stenosis",
+        "thrombosis",
+    }
+)
+
+
 def _singular(word: str) -> str:
     if word in _singular_exceptions():
         return word
+    if len(word) > 4 and word.endswith("ses"):
+        candidate = word[:-3] + "sis"
+        if candidate in _GREEK_SIS_SINGULARS:
+            return candidate
     if len(word) > 4 and word.endswith("ies"):
         return word[:-3] + "y"
-    if len(word) > 4 and word.endswith(("ses", "xes", "zes", "ches", "shes")):
+    # Only -sses takes -es (processes -> process, masses -> mass). Ordinary
+    # -ses nouns (diseases, doses, responses, relapses) just drop the s.
+    if len(word) > 4 and word.endswith(("sses", "xes", "zes", "ches", "shes")):
         return word[:-2]
     if len(word) > 4 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
         return word[:-1]
@@ -288,7 +342,7 @@ def metric_class(text: str) -> MetricClass:
     canonical = _canonical_text(text or "")
     for rule in _load("metrics.json")["rules"]:
         for phrase in rule["phrases"]:
-            if _phrase_pattern(phrase).search(canonical):
+            if _phrase_pattern(phrase, plural=True).search(canonical):
                 return MetricClass(rule["class"])
     return MetricClass.UNKNOWN
 
@@ -304,7 +358,12 @@ def _prepare_timepoint_text(text: str) -> str:
     # Punctuation is kept: "30 days, 6 months" must not flip "6" into "6 days".
     normalised = unicodedata.normalize("NFKC", text or "").lower()
     normalised = _BASELINE.sub(" ", normalised)
+    normalised = _ATTACHED_UNIT.sub(
+        lambda m: f"{m.group(1)} {_ATTACHED_UNITS[m.group(2)]}", normalised
+    )
+    normalised = _HYPHEN_UNIT.sub(r"\1 ", normalised)
     normalised = _UNIT_ABBREVIATION.sub(lambda m: _UNIT_ALIASES[m.group(1)], normalised)
+    normalised = _UNIT_COLON.sub(r"\1 ", normalised)
     return re.sub(r"\s+", " ", normalised).strip()
 
 
@@ -332,8 +391,16 @@ def timepoint_days(text: str) -> list[int]:
     """
     prepared = _prepare_timepoint_text(text)
     tokens = [(match.group(0), match.start()) for match in _TOKEN.finditer(prepared)]
+    depth = 0
+    paren_depth: list[int] = []
+    for char in prepared:
+        paren_depth.append(depth)
+        if char == "(":
+            depth += 1
+        elif char == ")" and depth:
+            depth -= 1
     bound: set[int] = set()
-    found: list[tuple[int, int]] = []
+    found: list[tuple[int, int, bool]] = []
 
     def bind(index: int, unit: str) -> None:
         if index in bound:
@@ -341,7 +408,7 @@ def timepoint_days(text: str) -> list[int]:
         bound.add(index)
         days = _days(float(tokens[index][0]), unit)
         if days > 0:
-            found.append((tokens[index][1], days))
+            found.append((tokens[index][1], days, paren_depth[tokens[index][1]] > 0))
 
     def scan(index: int, step: int) -> list[int]:
         chain: list[int] = []
@@ -405,11 +472,24 @@ def timepoint_days(text: str) -> list[int]:
             bind(number_index, unit)
 
     days: list[int] = []
-    for _, value in sorted(found):
-        # "24 weeks (6 months)": a parenthetical restatement is one timepoint.
-        if days and abs(value - days[-1]) <= 0.10 * days[-1]:
-            continue
+    previous_parenthetical = False
+    for _, value, parenthetical in sorted(found):
+        if days:
+            # Exact restatements are always one timepoint.
+            if value == days[-1]:
+                previous_parenthetical = previous_parenthetical or parenthetical
+                continue
+            # Only a parenthetical restatement ("24 weeks (6 months)") may be
+            # within 10% but not equal. Distinct listed timepoints such as
+            # "Months 11 and 12" must both survive.
+            if (
+                abs(value - days[-1]) <= 0.10 * days[-1]
+                and (parenthetical or previous_parenthetical)
+            ):
+                previous_parenthetical = previous_parenthetical or parenthetical
+                continue
         days.append(value)
+        previous_parenthetical = parenthetical
     return days
 
 
@@ -501,18 +581,35 @@ def _spans(text: str, terms: tuple[str, ...] | list[str]) -> list[tuple[int, int
     return [match.span() for term in terms for match in _term_pattern(term).finditer(text)]
 
 
+def _term_words(terms: list[str] | tuple[str, ...]) -> frozenset[str]:
+    return frozenset(word for term in terms for word in term.split())
+
+
 def _exclusive(text: str, own: list[str], other: list[str]) -> bool:
-    """True when every `other` hit sits inside an `own` hit.
+    """True when the text carries `own` and only `own`, never `other`.
 
     "serious adverse events" is serious-AE-only even though "adverse event" is a
-    substring of it; "systolic and diastolic" carries two independent concepts.
+    substring of it. A distinctive `other` word ("major" in "Major or minor
+    bleeding") must not appear outside the `own` spans either.
     """
     own_spans = _spans(text, own)
     if not own_spans:
         return False
-    for start, end in _spans(text, other):
-        if not any(own_start <= start and end <= own_end for own_start, own_end in own_spans):
-            return False
+    if any(
+        not any(own_start <= start and end <= own_end for own_start, own_end in own_spans)
+        for start, end in _spans(text, other)
+    ):
+        return False
+    for word in _term_words(other) - _term_words(own):
+        if word in _stopwords():
+            continue
+        pattern = re.compile(r"(?<![a-z0-9])" + re.escape(word) + r"(?![a-z0-9])")
+        for match in pattern.finditer(text):
+            if not any(
+                own_start <= match.start() and match.end() <= own_end
+                for own_start, own_end in own_spans
+            ):
+                return False
     return True
 
 
