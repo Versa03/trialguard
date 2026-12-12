@@ -1,0 +1,106 @@
+{
+ "protocolSection": {
+  "identificationModule": {
+   "nctId": "NCT03852537",
+   "briefTitle": "Steroid Dosing by bioMARker Guided Titration in Critically Ill Patients With Pneumonia"
+  },
+  "statusModule": {
+   "studyFirstPostDateStruct": {
+    "date": "2019-02-25",
+    "type": "ACTUAL"
+   },
+   "primaryCompletionDateStruct": {
+    "date": "2020-11-17",
+    "type": "ACTUAL"
+   },
+   "lastUpdatePostDateStruct": {
+    "date": "2021-09-16",
+    "type": "ACTUAL"
+   }
+  },
+  "outcomesModule": {
+   "primaryOutcomes": [
+    {
+     "measure": "Timely Initiation of Corticosteroids and Implementation of Biomarker-titrated Corticosteroid Dosing",
+     "description": "Number of eligible subjects to adhered to the timely initiation and daily corticosteroid treatment according to ESICM/Society of Critical Care Medicine SCCM clinical practice guideline (control group) or biomarker concordance (intervention group)",
+     "timeFrame": "Within 30 days of enrollment in study."
+    }
+   ],
+   "secondaryOutcomes": [
+    {
+     "measure": "Mortality",
+     "description": "Number of subject deaths",
+     "timeFrame": "90 days"
+    },
+    {
+     "measure": "Need for High Flow Nasal Cannula Oxygen",
+     "description": "Number of subjects to need high flow nasal cannula oxygen",
+     "timeFrame": "Within hospitalization or 30 days of study enrollment (whichever is sooner)"
+    },
+    {
+     "measure": "Need for Noninvasive Mechanical Ventilation",
+     "description": "Assessed by the number of participants that required noninvasive mechanical ventilation.",
+     "timeFrame": "Within hospitalization or 30 days of study enrollment (whichever is sooner)"
+    },
+    {
+     "measure": "Need for Invasive Mechanical Ventilation",
+     "description": "Assessed by the number of participants that required invasive mechanical ventilation.",
+     "timeFrame": "Within hospitalization or 30 days of study enrollment (whichever is sooner)"
+    },
+    {
+     "measure": "Organ Failure",
+     "description": "Organ failures measured by Sequential Organ Failure Assessment (SOFA). The overall score is based on 6 sub-scores respiratory system, neurologic system, cardiovascular system, hepatic system, coagulation, and renal system using an overall scale of 0-24, which 0=no organ failure, 24=complete organ failure.",
+     "timeFrame": "Measured daily for approximately 5 days"
+    },
+    {
+     "measure": "New Onset Cardiac Arrhythmias",
+     "description": "Number of participants who develop arrhythmias identified by electrocardiogram or echocardiogram.",
+     "timeFrame": "Within hospitalization or 30 days of study enrollment (whichever is sooner)"
+    },
+    {
+     "measure": "Myocardial Injury",
+     "description": "Number of participants with evidence of myocardial injury determined by daily troponin peak and /or new diagnosis of Left Ventricular (LV) dysfunction (LVEF \\<40%) or new diagnosis of cor pulmonale",
+     "timeFrame": "Up to day +14 following study enrollment."
+    },
+    {
+     "measure": "Cardiovascular Dysfunction",
+     "description": "Number of subjects with new and/or worsening right ventricle (RV)/left ventricle (LV) dysfunction",
+     "timeFrame": "Within hospitalization or 30 days of study enrollment (whichever is sooner)"
+    },
+    {
+     "measure": "Occurrence of Hyperglycemia",
+     "description": "Number of participants who have hyperglycemia while receiving corticosteroids. Hyperglycemia is defined as a consistently elevated blood sugar level requiring insulin administration.",
+     "timeFrame": "Up to day +5 following study enrollment."
+    },
+    {
+     "measure": "Occurrence of Delirium",
+     "description": "Number of participants who develop delirium while receiving corticosteroids. Delirium will be assessed by Confusion Assessment Method for the ICU (CAM-ICU) measurement tool. The CAM-ICU is a binary (yes/no) scale for assessing the presence of delirium.",
+     "timeFrame": "Up to day +5 following study enrollment."
+    },
+    {
+     "measure": "Occurrence of Secondary Infection",
+     "description": "Number of participants who develop secondary infections during and after steroid therapy. A secondary infection is defined as a new infection that develops after initiation of corticosteroid therapy, until 5 days after steroids are discontinued.",
+     "timeFrame": "Up to day +14 following study enrollment."
+    },
+    {
+     "measure": "ICU Admission",
+     "description": "Number of subjects admitted to the ICU",
+     "timeFrame": "Within hospitalization or 30 days of study enrollment (whichever is sooner)"
+    },
+    {
+     "measure": "Oxygen-free Days",
+     "description": "Number of days subjects did not require oxygen assistance.",
+     "timeFrame": "Within hospitalization or 30 days of study enrollment (whichever is sooner)"
+    }
+   ]
+  },
+  "referencesModule": {
+   "references": [
+    {
+     "pmid": "34983600",
+     "type": "DERIVED"
+    }
+   ]
+  }
+ }
+}
