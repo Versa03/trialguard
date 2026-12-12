@@ -4,19 +4,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from trialguard import app as app_module
-from trialguard.app import app
 from trialguard.guard import DailyBudget, RateLimiter
 from trialguard.registry import UnresolvedIdentifier
 
 HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 CANNED = {"ids": {"nct_id": "NCT03876145"}, "discrepant": False, "decisions": []}
-
-
-@pytest.fixture(scope="module")
-def client():
-    # The MCP session manager runs once per process, so every test shares one app lifespan.
-    with TestClient(app) as c:
-        yield c
 
 
 @pytest.fixture(autouse=True)

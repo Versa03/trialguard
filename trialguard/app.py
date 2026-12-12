@@ -4,11 +4,13 @@ import threading
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from pathlib import Path
 
 import anyio
 import httpx
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
@@ -183,5 +185,12 @@ def api_audit(request: Request, identifier: str = Form(...), pdf: UploadFile | N
             raise
         return JSONResponse(status_code=mapped[0], content={"error": mapped[1]})
 
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
 app.mount("/", mcp_app)
