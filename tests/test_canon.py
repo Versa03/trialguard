@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from trialguard.canon import (
+    _inline_acronym_definitions,
     _singular,
     canonicalize_registered,
     canonicalize_reported,
@@ -693,3 +694,196 @@ def test_reported_outcome_synonyms_canonicalize(raw: str, expected: str) -> None
 )
 def test_risk_reduction_stays_binary(raw: str) -> None:
     assert metric_class(raw) is MetricClass.BINARY
+
+
+def test_inline_acronym_definition_expands_the_registered_measure() -> None:
+    # NCT01372748 S1: the registry defines MRS in the description while the
+    # measure and the paper only ever say the acronym / "modified Rankin scale".
+    item = canonicalize_registered(
+        RegisteredOutcome(
+            id="S1",
+            role="secondary",
+            measure="Percentage of Participants Scoring at or Below a 3 on the MRS Scale",
+            description=(
+                "Neurologic status at discharge will be assessed using the "
+                "modified Rankin Score (MRS). A higher value indicates a worse outcome."
+            ),
+            time_frame="until discharge",
+        )
+    )[0]
+    assert "modified rankin score scale" in item.text
+    assert "mrs" not in item.tokens
+
+
+def test_inline_acronym_definition_collects_small_words() -> None:
+    assert _inline_acronym_definitions("Duration of hospital stay (DHS)") == {
+        "DHS": "Duration of hospital stay"
+    }
+    assert _inline_acronym_definitions(
+        "FACT score",
+        "Health-related quality of life was measured with the Functional Assessment of Cancer Therapy (FACT)",
+    ) == {"FACT": "Functional Assessment of Cancer Therapy"}
+
+
+def test_inline_acronym_definition_ignores_non_acronym_parentheticals() -> None:
+    assert (
+        _inline_acronym_definitions(
+            "response rate",
+            "measured in 120 patients (n=120) at week 12 (95% CI) for the primary endpoint (primary)",
+        )
+        == {}
+    )
+
+
+def test_inline_acronym_without_a_long_form_is_not_expanded() -> None:
+    outcome = RegisteredOutcome(
+        id="S1",
+        role="secondary",
+        measure="XYZ score at week 12",
+        description="the quick brown fox jumps over (XYZ)",
+    )
+    item = canonicalize_registered(outcome)[0]
+    assert "xyz" in item.tokens
+    assert "quick" not in item.tokens
+
+
+def test_inline_acronym_definitions_do_not_leak_across_outcomes() -> None:
+    defined = canonicalize_registered(
+        RegisteredOutcome(
+            id="S1",
+            role="secondary",
+            measure="MRS score",
+            description="neurologic status using the modified Rankin Score (MRS)",
+        )
+    )[0]
+    bare = canonicalize_registered(
+        RegisteredOutcome(id="S2", role="secondary", measure="MRS score")
+    )[0]
+    assert "modified rankin score" in defined.text
+    assert "modified" not in bare.tokens
+
+
+@pytest.mark.parametrize(
+    ("measure", "description", "reported_text", "rule"),
+    [
+        (
+            "Survival (PFS)",
+            "Measured as progression-free survival (PFS) at 12 months.",
+            "Overall survival",
+            "overall_vs_progression_free_survival",
+        ),
+        (
+            "Blood pressure (SBP)",
+            "Systolic blood pressure (SBP) was measured at baseline.",
+            "Diastolic blood pressure",
+            "systolic_vs_diastolic",
+        ),
+        (
+            "Cholesterol (LDL)",
+            "Low-density lipoprotein (LDL) cholesterol was measured.",
+            "HDL cholesterol",
+            "ldl_vs_hdl_cholesterol",
+        ),
+        (
+            "Glucose (FPG)",
+            "Fasting plasma glucose (FPG) was measured.",
+            "Postprandial glucose",
+            "fasting_vs_postprandial_glucose",
+        ),
+    ],
+)
+def test_parenthetical_acronym_use_in_measure_keeps_conflict_veto(
+    measure: str, description: str, reported_text: str, rule: str
+) -> None:
+    # The acronym is defined in the description; "(ACR)" in the measure is a
+    # use, not a definition site, so the qualifier must survive expansion.
+    reg = canonicalize_registered(
+        RegisteredOutcome(
+            id="P1",
+            role="primary",
+            measure=measure,
+            description=description,
+            time_frame="12 months",
+        )
+    )[0]
+    rep = reported(reported_text)
+    assert conflict(reg, rep) == rule
+    assert conflict(rep, reg) == rule
+
+
+def test_parenthetical_acronym_use_in_reported_quote_keeps_conflict_veto() -> None:
+    reg = registered("Overall survival")
+    rep = reported(
+        "Survival (PFS)",
+        quote="Progression-free survival (PFS) was 8.2 months vs 6.1 months.",
+    )
+    assert conflict(reg, rep) == "overall_vs_progression_free_survival"
+    assert conflict(rep, reg) == "overall_vs_progression_free_survival"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Assessed at the end of the study (OS)",
+        "Assessed at endpoint (AE)",
+        "Measured by protocol (BP)",
+        "Analyzed in the trial (ITT)",
+        "Incidence of cancer in (CI)",
+        "Participants with high odds (WHO)",
+    ],
+)
+def test_inline_acronym_long_form_cannot_edge_on_small_words(text: str) -> None:
+    assert _inline_acronym_definitions(text) == {}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "In patients with diabetes, insulin (DI)",
+        "Secondary: overall survival (SOS)",
+        "Systolic blood pressure. (SBP)",
+    ],
+)
+def test_inline_acronym_long_form_cannot_cross_clause_punctuation(text: str) -> None:
+    assert _inline_acronym_definitions(text) == {}
+
+
+def test_hba1c_parenthetical_still_canonicalizes() -> None:
+    item = canonicalize_registered(
+        RegisteredOutcome(
+            id="P1",
+            role="primary",
+            measure="HbA1c",
+            description="Change in glycated hemoglobin (HbA1c) from baseline",
+        )
+    )[0]
+    assert "glycated" in item.tokens
+
+
+def _registered_with(measure: str, description: str) -> CanonicalOutcome:
+    return canonicalize_registered(
+        RegisteredOutcome(id="P1", role="primary", measure=measure, description=description, time_frame="12 months")
+    )[0]
+
+
+@pytest.mark.parametrize(
+    ("measure", "description"),
+    [
+        ("LDL cholesterol", "Low-density lipoprotein (LDL) cholesterol at 12 months."),
+        ("HDL cholesterol", "High-density lipoprotein (HDL) cholesterol at 12 months."),
+    ],
+)
+def test_curated_acronym_keeps_its_cholesterol_veto(measure: str, description: str) -> None:
+    reg = _registered_with(measure, description)
+    assert conflict(reg, reported("Total cholesterol")) == "total_vs_ldl_hdl_cholesterol"
+
+
+def test_hyphenated_curated_acronym_still_matches_itself() -> None:
+    reg = _registered_with("Change in LDL-C", "Low-density lipoprotein (LDL) cholesterol change from baseline.")
+    for text in ("Change in LDL-C", "Change in LDL cholesterol"):
+        assert reg.text == reported(text).text, text
+
+
+def test_long_form_containing_its_own_acronym_is_not_expanded() -> None:
+    reg = _registered_with("HIV Infection Value (HIV)", "")
+    assert "infection value infection value" not in reg.text
