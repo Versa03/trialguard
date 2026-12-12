@@ -1,0 +1,20 @@
+{
+  "rules": [
+    {
+      "class": "time_to_event",
+      "phrases": ["time to", "time until", "survival", "hazard", "event free", "progression free", "time to event"]
+    },
+    {
+      "class": "count",
+      "phrases": ["per patient", "per participant", "per subject", "number of episodes", "number of events", "episodes of", "number of exacerbations", "exacerbations per"]
+    },
+    {
+      "class": "binary",
+      "phrases": ["proportion", "percentage", "percent", "rate", "incidence", "number of participants", "number of patients", "risk", "odds", "response"]
+    },
+    {
+      "class": "continuous",
+      "phrases": ["mean", "median", "change from baseline", "score", "level", "concentration", "value"]
+    }
+  ]
+}
