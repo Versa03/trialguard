@@ -165,7 +165,7 @@ def _validate_payload(payload: Any) -> list[ExtractedOutcome]:
         raise ValueError("extraction response had no outcomes list")
     outcomes = [ExtractedOutcome.model_validate(_blank_to_none(item)) for item in items]
     for outcome in outcomes:
-        if not outcome.measure.strip():
+        if not normalize_for_alignment(outcome.measure):
             raise ValueError("extraction outcome had a blank measure")
     return outcomes
 
@@ -175,7 +175,9 @@ def _blank_to_none(item: Any) -> Any:
         return item
     return {
         key: None
-        if key in ("metric", "timepoint_raw") and isinstance(value, str) and not value.strip()
+        if key in ("metric", "timepoint_raw")
+        and isinstance(value, str)
+        and not normalize_for_alignment(value)
         else value
         for key, value in item.items()
     }

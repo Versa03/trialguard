@@ -10,7 +10,8 @@ from rapidfuzz import fuzz
 ALIGNMENT_THRESHOLD = 92.0
 MIN_QUOTE_CHARS = 15
 MIN_QUOTE_WORDS = 3
-_WORD = re.compile(r"\w+")
+_WORD = re.compile(r"\w*[^\W\d_]\w*")
+_TOKEN_CORE = re.compile(r"^\W+|\W+$")
 
 _DASH_TRANSLATION = {
     "\u2010": "-",
@@ -57,23 +58,58 @@ def normalize_for_alignment(text: str) -> str:
     return text.lower().strip()
 
 
-def _is_word_char(ch: str) -> bool:
-    return ch.isalnum() or ch in "-'"
+def _token_bounds(paper_norm: str, i: int) -> tuple[int, int]:
+    start = paper_norm.rfind(" ", 0, i) + 1
+    end = paper_norm.find(" ", i)
+    return start, len(paper_norm) if end == -1 else end
 
 
-def _snap_to_word_boundaries(paper_norm: str, start: int, end: int) -> tuple[int, int]:
-    """Trim boundary spaces/punctuation, then extend only a word cut mid-way."""
-    while start < end and not _is_word_char(paper_norm[start]):
+def _core(text: str) -> str:
+    return _TOKEN_CORE.sub("", text)
+
+
+def _keep_cut_token(
+    paper_norm: str, quote_norm: str, token: tuple[int, int], fragment: str, at_end: bool
+) -> bool:
+    """A token cut by the alignment window is kept whole if mostly inside it or matched by the quote's edge token."""
+    core = _core(paper_norm[token[0] : token[1]])
+    if not core:
+        return False
+    if len(_core(fragment)) * 2 >= len(core) or core in quote_norm:
+        return True
+    edge = quote_norm.split()[-1 if at_end else 0]
+    piece = _core(fragment)
+    return bool(piece) and (_core(edge).startswith(piece) if at_end else _core(edge).endswith(piece))
+
+
+def _snap_to_tokens(paper_norm: str, quote_norm: str, start: int, end: int) -> tuple[int, int]:
+    """Snap fuzzy offsets to whitespace-delimited tokens so numbers, % and brackets stay intact."""
+    while start < end and paper_norm[start] == " ":
         start += 1
-    while end > start and not _is_word_char(paper_norm[end - 1]):
+    while end > start and paper_norm[end - 1] == " ":
         end -= 1
     if start == end:
         return start, end
-    while start > 0 and _is_word_char(paper_norm[start - 1]):
-        start -= 1
-    while end < len(paper_norm) and _is_word_char(paper_norm[end]):
-        end += 1
-    return start, end
+    first = _token_bounds(paper_norm, start)
+    if first[0] < start:
+        if _keep_cut_token(paper_norm, quote_norm, first, paper_norm[start : first[1]], at_end=False):
+            start = first[0]
+        else:
+            start = min(first[1] + 1, end)
+    last = _token_bounds(paper_norm, end - 1)
+    if last[1] > end:
+        if _keep_cut_token(paper_norm, quote_norm, last, paper_norm[last[0] : end], at_end=True):
+            end = last[1]
+        else:
+            end = max(last[0] - 1, start)
+    while end > start and paper_norm[end - 1] in ".,;:":
+        end -= 1
+    return start, max(start, end)
+
+
+def _exact_word_match(paper_norm: str, quote_norm: str) -> int:
+    match = re.search(rf"(?<![\w-]){re.escape(quote_norm)}(?![\w-])", paper_norm)
+    return -1 if match is None else match.start()
 
 
 def align_quote(paper_norm: str, quote: str) -> tuple[float, int | None, int | None]:
@@ -86,7 +122,7 @@ def align_quote(paper_norm: str, quote: str) -> tuple[float, int | None, int | N
     if len(quote_norm) > len(paper_norm):
         return 0.0, None, None
 
-    start = paper_norm.find(quote_norm)
+    start = _exact_word_match(paper_norm, quote_norm)
     if start != -1:
         return 100.0, start, start + len(quote_norm)
 
@@ -94,8 +130,8 @@ def align_quote(paper_norm: str, quote: str) -> tuple[float, int | None, int | N
     score = float(alignment.score)
     if score < ALIGNMENT_THRESHOLD:
         return score, None, None
-    start, end = _snap_to_word_boundaries(
-        paper_norm, int(alignment.dest_start), int(alignment.dest_end)
+    start, end = _snap_to_tokens(
+        paper_norm, quote_norm, int(alignment.dest_start), int(alignment.dest_end)
     )
     if start == end:
         return score, None, None

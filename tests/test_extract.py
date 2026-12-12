@@ -197,6 +197,62 @@ def test_fuzzy_snap_does_not_bleed_into_the_neighbouring_sentence(quote: str) ->
     assert paper_norm[start:end] == "overall survival improved markedly at two years"
 
 
+@pytest.mark.parametrize(
+    ("paper", "quote", "expected"),
+    [
+        (
+            "Mean change from baseline in HbA1c was -1.5 points.",
+            "mean change from baseline in hba1c is -1.5",
+            "mean change from baseline in hba1c was -1.5",
+        ),
+        (
+            "All-cause mortality at 12 months was 12.4% versus 15.1%.",
+            "all cause mortality at 12 months was 12.4% versus 15.1%",
+            "all-cause mortality at 12 months was 12.4% versus 15.1%",
+        ),
+        (
+            "The primary outcome was mortality, hazard ratio 0.75 (95% CI 0.65-0.86).",
+            "primary outcome was mortality, hazard ratio 0.75 (95% ci 0.65-0.86)",
+            "primary outcome was mortality, hazard ratio 0.75 (95% ci 0.65-0.86)",
+        ),
+        (
+            "Baseline data were balanced. Overall survival improved markedly at 2 years. Adverse events were rare.",
+            "overall survival improved markedly at two years.",
+            "overall survival improved markedly at 2 years",
+        ),
+        (
+            "Overall survival improved markedly at 1 year. Serious adverse events were rare.",
+            "overall survival improved markedly at 1 yr.",
+            "overall survival improved markedly at 1 year",
+        ),
+        (
+            "Hazard ratio 0.75 (95% CI 0.65-0.86) for all-cause mortality at 12 months.",
+            "(95% ci 0.65-0.86) for all cause mortality at 12 months",
+            "(95% ci 0.65-0.86) for all-cause mortality at 12 months",
+        ),
+    ],
+)
+def test_fuzzy_snap_keeps_numbers_and_brackets_and_stops_at_sentence_end(paper, quote, expected) -> None:
+    paper_norm = normalize_for_alignment(paper)
+    score, start, end = align_quote(paper_norm, quote)
+    assert score >= 92
+    assert paper_norm[start:end] == expected
+
+
+def test_exact_match_does_not_land_inside_a_longer_word() -> None:
+    paper_norm = normalize_for_alignment(
+        "Results showed non-all-cause mortality was 8%. All-cause mortality was 12%."
+    )
+    score, start, end = align_quote(paper_norm, "all-cause mortality was")
+    assert score == 100.0
+    assert start == paper_norm.index("all-cause mortality was 12%")
+
+
+def test_quote_needs_three_words_with_letters() -> None:
+    paper_norm = normalize_for_alignment("Codes 1.2.3.4.5.6.7.8 were assigned to sites.")
+    assert align_quote(paper_norm, "1.2.3.4.5.6.7.8") == (0.0, None, None)
+
+
 def test_quote_longer_than_paper_does_not_align() -> None:
     paper_norm = normalize_for_alignment("Results showed reduced mortality.")
     fabricated = (
@@ -698,7 +754,7 @@ def test_reasoning_effort_defaults_to_none_for_every_model(
 
 def _client_returning(body: dict, **kwargs) -> OpenAICompatibleClient:
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=body)
+        return httpx.Response(200, content=json.dumps(body), headers={"content-type": "application/json"})
 
     return OpenAICompatibleClient(
         httpx.Client(transport=httpx.MockTransport(handler)),
@@ -710,7 +766,16 @@ def _client_returning(body: dict, **kwargs) -> OpenAICompatibleClient:
 
 @pytest.mark.parametrize(
     ("cost", "expected"),
-    [(0.00042, 0.00042), (0, 0.0), (None, 0.0003 + 0.00125), (True, 0.0003 + 0.00125), ("0.1", 0.0003 + 0.00125)],
+    [
+        (0.00042, 0.00042),
+        (0, 0.0),
+        (None, 0.0003 + 0.00125),
+        (True, 0.0003 + 0.00125),
+        ("0.1", 0.0003 + 0.00125),
+        (float("nan"), 0.0003 + 0.00125),
+        (float("inf"), 0.0003 + 0.00125),
+        (-0.5, 0.0003 + 0.00125),
+    ],
 )
 def test_reported_usage_cost_wins_over_list_prices(cost, expected) -> None:
     body = completion_response('{"outcomes": []}', prompt_tokens=1000, completion_tokens=500)
@@ -720,7 +785,9 @@ def test_reported_usage_cost_wins_over_list_prices(cost, expected) -> None:
 
 
 def test_content_parts_with_null_text_are_skipped() -> None:
-    body = completion_response([{"type": "text", "text": None}, {"type": "text", "text": '{"outcomes": []}'}])
+    body = completion_response(
+        [{"type": "text", "text": None}, {"type": "text", "text": 123}, {"type": "text", "text": '{"outcomes": []}'}]
+    )
     payload, _ = _client_returning(body).complete_json("p", OUTCOME_SCHEMA)
     assert payload == {"outcomes": []}
 
@@ -757,6 +824,30 @@ def test_blank_metric_does_not_overwrite_a_real_one() -> None:
     )
     aligned, _ = extract(make_paper(), fake)
     assert [item.outcome.metric for item in aligned] == ["risk ratio"]
+
+
+def test_soft_hyphen_metric_counts_as_blank() -> None:
+    fake = FakeLLM(
+        [
+            (
+                {
+                    "outcomes": [
+                        outcome(metric="\u00ad"),
+                        outcome(metric="risk ratio", quote="All-cause mortality was 12% versus 15%"),
+                    ]
+                },
+                Usage(),
+            )
+        ]
+    )
+    aligned, _ = extract(make_paper(), fake)
+    assert [item.outcome.metric for item in aligned] == ["risk ratio"]
+
+
+def test_key_and_reasoning_effort_are_stripped() -> None:
+    client = OpenAICompatibleClient(api_key="sk-or-abc\n", model="m", reasoning_effort="  ")
+    assert client._headers()["Authorization"] == "Bearer sk-or-abc"
+    assert client.reasoning_effort == ""
 
 
 def test_blank_timepoint_is_treated_as_missing() -> None:
