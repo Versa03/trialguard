@@ -322,17 +322,19 @@ def _split_pdf_blocks(blocks: list[tuple[bool, str]]) -> list[PaperSection]:
     return sections
 
 
-def _pdf_tables(data: bytes, stop_page: int | None) -> dict[int, list[str]]:
+def _pdf_tables(
+    data: bytes, last_page: int | None, heading_page: int | None
+) -> dict[int, list[str]]:
     found_by_page: dict[int, list[str]] = {}
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             for i, page in enumerate(pdf.pages):
-                if stop_page is not None and i > stop_page:
+                if last_page is not None and i > last_page:
                     break
                 stop_top = None
                 stop_x0 = None
                 stop_x1 = None
-                if i == stop_page:
+                if i == heading_page:
                     for line in page.extract_text_lines():
                         if _pdf_heading(line.get("text", "")) == "__stop__":
                             stop_top = line.get("top", 0)
@@ -350,7 +352,7 @@ def _pdf_tables(data: bytes, stop_page: int | None) -> dict[int, list[str]]:
                                     stop_top = top
                                     stop_x0 = word.get("x0")
                                     stop_x1 = word.get("x1")
-                if stop_top is None and i == stop_page:
+                if stop_top is None and i == heading_page:
                     stop_top = 0.0
                 for table in page.find_tables():
                     if stop_top is not None:
@@ -386,6 +388,41 @@ def _references_page(texts: list[str]) -> int | None:
     return None
 
 
+# Publisher downloads often bundle the article with its protocol and
+# supplementary appendix; some downloads are the supplement alone. Pages
+# carrying these markers are supplementary material, not article text.
+_SUPPLEMENT_PAGE_RES = (
+    re.compile(r"has been provided by the authors to give readers", re.IGNORECASE),
+    re.compile(r"this supplement contains the following items", re.IGNORECASE),
+    re.compile(r"^\s*protocol for:\s", re.IGNORECASE | re.MULTILINE),
+    re.compile(r"^\s*supplement to:\s", re.IGNORECASE | re.MULTILINE),
+)
+_SUPPLEMENT_TITLE_RE = re.compile(
+    r"^\s*(?:clinical study protocol|protocol amendment|statistical analysis plan)\b",
+    re.IGNORECASE,
+)
+_SUPPLEMENT_HEAD_LINES = 5
+
+
+def _supplement_page(text: str) -> bool:
+    if any(r.search(text) for r in _SUPPLEMENT_PAGE_RES):
+        return True
+    seen = 0
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        seen += 1
+        if seen > _SUPPLEMENT_HEAD_LINES:
+            return False
+        if _SUPPLEMENT_TITLE_RE.match(line):
+            return True
+    return False
+
+
+def _supplement_start(texts: list[str]) -> int | None:
+    return next((i for i, text in enumerate(texts) if _supplement_page(text)), None)
+
+
 def parse_pdf(data: bytes) -> Paper:
     try:
         doc = pdfium.PdfDocument(data)
@@ -411,12 +448,30 @@ def parse_pdf(data: bytes) -> Paper:
         doc.close()
     if sum(1 for text in texts for ch in text if not ch.isspace()) < _MIN_PDF_TEXT_CHARS:
         raise PaperParseError("no extractable text; scanned PDF?")
+    supp_page = _supplement_start(texts)
+    if supp_page == 0:
+        raise PaperParseError(
+            "no article pages; PDF is supplementary material only"
+        )
     stop_page = _references_page(texts)
-    tables_by_page = _pdf_tables(data, stop_page)
+    end_page = len(texts)
+    last_table_page = len(texts) - 1
+    if supp_page is not None:
+        end_page = supp_page
+        last_table_page = supp_page - 1
+    heading_page = None
+    if stop_page is not None and stop_page < end_page:
+        heading_page = stop_page
+        end_page = stop_page + 1
+        last_table_page = min(last_table_page, stop_page)
+    kept = texts[:end_page]
+    if sum(1 for text in kept for ch in text if not ch.isspace()) < _MIN_PDF_TEXT_CHARS:
+        raise PaperParseError("no article text found; PDF front matter only?")
+    tables_by_page = _pdf_tables(data, last_table_page, heading_page)
     blocks: list[tuple[bool, str]] = []
-    for i, text in enumerate(texts):
+    for i, text in enumerate(kept):
         lines = text.splitlines()
-        if stop_page == i:
+        if heading_page == i:
             cut = next(
                 (j for j, line in enumerate(lines) if _pdf_heading(line) == "__stop__"),
                 len(lines),
