@@ -1,16 +1,100 @@
+import os
+import threading
+from collections import OrderedDict
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 
-from fastapi import FastAPI
+import anyio
+import httpx
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import JSONResponse
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+
+from trialguard.embed import FastEmbedder
+from trialguard.extract import ExtractionError
+from trialguard.guard import BudgetExhausted, DailyBudget, RateLimited, RateLimiter
+from trialguard.llm import LLMError, OpenAICompatibleClient
+from trialguard.paper import PaperParseError
+from trialguard.pipeline import PaperUnavailable, audit
+from trialguard.registry import UnresolvedIdentifier
+
+ERROR_STATUS = {
+    UnresolvedIdentifier: 422,
+    PaperUnavailable: 422,
+    PaperParseError: 422,
+    RateLimited: 429,
+    BudgetExhausted: 503,
+    LLMError: 502,
+    ExtractionError: 502,
+    httpx.HTTPError: 502,
+}
+ERROR_MESSAGE = {
+    UnresolvedIdentifier: "Could not link this identifier to a ClinicalTrials.gov registration.",
+    PaperUnavailable: "No open-access full text or abstract found; upload the paper PDF.",
+    PaperParseError: "The uploaded PDF could not be read.",
+    RateLimited: "Rate limit: at most 10 audits per minute per client.",
+    BudgetExhausted: "The demo's daily LLM budget is used up; try again tomorrow.",
+    LLMError: "The extraction model failed; try again.",
+    ExtractionError: "The extraction model returned invalid output twice; try again.",
+    httpx.HTTPError: "An upstream service (ClinicalTrials.gov or Europe PMC) failed; try again.",
+}
+
+limiter = RateLimiter(limit=10, window_s=60.0)
+budget = DailyBudget(cap_usd=float(os.getenv("TRIALGUARD_DAILY_USD_CAP", "0.50")))
+embedder = FastEmbedder()
+client_ip: ContextVar[str] = ContextVar("client_ip", default="unknown")
+
+_CACHE_SIZE = 64
+_cache: OrderedDict[str, dict] = OrderedDict()
+_cache_lock = threading.Lock()
+
+
+def run_audit(identifier: str, ip: str, pdf: bytes | None = None) -> dict:
+    key = identifier.strip().lower()
+    if pdf is None:
+        with _cache_lock:
+            if key in _cache:
+                _cache.move_to_end(key)
+                return _cache[key]
+    limiter.check(ip)
+    budget.check()
+    with httpx.Client(timeout=60.0, follow_redirects=True) as client, OpenAICompatibleClient() as llm:
+        result = audit(identifier, client=client, llm=llm, embedder=embedder, pdf=pdf)
+    budget.charge(result.usage.usd)
+    payload = result.model_dump(mode="json")
+    if pdf is None:
+        with _cache_lock:
+            _cache[key] = payload
+            while len(_cache) > _CACHE_SIZE:
+                _cache.popitem(last=False)
+    return payload
+
+
+def error_for(exc: Exception) -> tuple[int, str] | None:
+    for kind, status in ERROR_STATUS.items():
+        if isinstance(exc, kind):
+            return status, ERROR_MESSAGE[kind]
+    return None
+
 
 mcp = MCPServer("TrialGuard")
 
 
 @mcp.tool()
-def audit_trial(identifier: str) -> dict:
-    """Audit a clinical trial for outcome switching. Accepts an NCT ID, DOI, PMID or PMCID."""
-    return {"status": "not_implemented", "identifier": identifier}
+async def audit_trial(identifier: str) -> dict:
+    """Audit a clinical trial for outcome switching: compare the outcomes registered on ClinicalTrials.gov
+    with those reported in the published paper. Accepts an NCT ID, DOI, PMID or PMCID. Verdicts are
+    computed deterministically; the LLM only extracts outcomes with verbatim quotes."""
+    ip = client_ip.get()
+    try:
+        return await anyio.to_thread.run_sync(run_audit, identifier, ip)
+    except Exception as exc:
+        mapped = error_for(exc)
+        if mapped is None:
+            raise
+        raise ToolError(mapped[1]) from exc
 
 
 # The app sits behind the hf.space proxy, whose Host header is not known ahead of time.
@@ -31,9 +115,31 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="TrialGuard", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def remember_client_ip(request: Request, call_next):
+    token = client_ip.set(request.client.host if request.client else "unknown")
+    try:
+        return await call_next(request)
+    finally:
+        client_ip.reset(token)
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.post("/api/audit")
+def api_audit(request: Request, identifier: str = Form(...), pdf: UploadFile | None = File(None)):
+    data = pdf.file.read() if pdf is not None else None
+    ip = request.client.host if request.client else "unknown"
+    try:
+        return run_audit(identifier, ip, data or None)
+    except Exception as exc:
+        mapped = error_for(exc)
+        if mapped is None:
+            raise
+        return JSONResponse(status_code=mapped[0], content={"error": mapped[1]})
 
 
 app.mount("/", mcp_app)
