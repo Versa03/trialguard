@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -89,8 +90,11 @@ class EmptyBenchmarkError(BenchmarkRefused):
 class Config:
     split: str = "dev"
     oa_only: bool = False
+    full_text: bool = False
     runs: int = 1
     baseline: bool = False
+    max_usd: float | None = None
+    plan_only: bool = False
     out: Path | None = None
     force_holdout: bool = False
     bench_dir: Path = BENCH_DIR
@@ -123,13 +127,28 @@ def _read_csv(path: Path, required: set[str]) -> list[dict[str, str]]:
         return rows
 
 
+def _pdf_path(trial: dict[str, str], config: Config) -> Path:
+    return config.papers_dir / f"{trial['nct_id']}.pdf"
+
+
+def _has_full_text(trial: dict[str, str], config: Config) -> bool:
+    """Full text comes from an open-access XML fetch or a local PDF."""
+    return trial.get("open_access") == "1" or _pdf_path(trial, config).exists()
+
+
+def _in_split(config: Config, trial: dict[str, str]) -> bool:
+    return bool(trial.get("nct_id")) and (
+        config.split == "all" or trial.get("split") == config.split
+    )
+
+
 def _select_trials(config: Config, trials: list[dict[str, str]]) -> list[dict[str, str]]:
     return [
         trial
         for trial in trials
-        if trial.get("nct_id")
-        and (config.split == "all" or trial.get("split") == config.split)
+        if _in_split(config, trial)
         and (not config.oa_only or trial.get("open_access") == "1")
+        and (not config.full_text or _has_full_text(trial, config))
     ]
 
 
@@ -238,6 +257,8 @@ def default_out(config: Config) -> Path:
     name = config.split
     if config.oa_only:
         name += "-oa"
+    if config.full_text:
+        name += "-fulltext"
     if config.baseline:
         name += "-baseline"
     return config.bench_dir / "results" / f"{name}.json"
@@ -436,6 +457,10 @@ def validate_config(
     """Preflight shared by main() and run(): refuse before spending or writing anything."""
     if config.runs < 1:
         raise ValueError("runs must be >= 1")
+    if config.oa_only and config.full_text:
+        raise ValueError("--oa-only and --full-text are mutually exclusive")
+    if config.max_usd is not None and config.max_usd <= 0:
+        raise ValueError("--max-usd must be > 0")
     trials = _read_csv(config.bench_dir / "gold_trials.csv", TRIALS_COLUMNS)
     outcomes_rows = _read_csv(config.bench_dir / "gold_outcomes.csv", OUTCOMES_COLUMNS)
     _reject_duplicate_trials(trials)
@@ -446,9 +471,10 @@ def validate_config(
         raise EmptyBenchmarkError(
             f"no trials selected for split {config.split!r}"
             + (" (and --oa-only)" if config.oa_only else "")
+            + (" (and --full-text)" if config.full_text else "")
             + f" in {config.bench_dir / 'gold_trials.csv'}"
         )
-    recorded_hash = verify_split_hash(config, trials)
+    recorded_hash = None if config.plan_only else verify_split_hash(config, trials)
 
     outcomes_by_trial: dict[str, list[dict[str, str]]] = {}
     for row in outcomes_rows:
@@ -458,12 +484,47 @@ def validate_config(
     return trials, outcomes_rows, selected, recorded_hash
 
 
+def _planned_source(trial: dict[str, str], config: Config) -> str:
+    if config.oa_only:
+        return "oa"
+    if _pdf_path(trial, config).exists():
+        return "pdf"
+    return "oa" if trial.get("open_access") == "1" else "none"
+
+
+def plan_line(config: Config, trials: list[dict[str, str]]) -> str:
+    """One line printed before any network call: what will run and what it may cost."""
+    selected = _select_trials(config, trials)
+    sources = Counter(_planned_source(trial, config) for trial in selected)
+    excluded = [
+        trial["nct_id"]
+        for trial in trials
+        if _in_split(config, trial) and not _has_full_text(trial, config)
+    ]
+    parts = [
+        f"split={config.split}",
+        f"trials={len(selected)}",
+        f"runs={config.runs}",
+        f"audits={len(selected) * config.runs}",
+        f"oa={sources['oa']}",
+        f"pdf={sources['pdf']}",
+    ]
+    if config.full_text:
+        parts.append(f"excluded_no_full_text={len(excluded)}")
+    else:
+        parts.append(f"no_text={sources['none']}")
+    if config.max_usd is not None:
+        parts.append(f"max_usd=${config.max_usd:.2f}")
+    parts.append("baseline" if config.baseline else "trialguard")
+    return "PLAN: " + " ".join(parts)
+
+
 def _pdf_for(trial: dict[str, str], config: Config) -> tuple[bytes | None, str | None]:
+    path = _pdf_path(trial, config)
+    if path.exists() and (config.full_text or trial.get("open_access") != "1"):
+        return path.read_bytes(), None
     if config.oa_only or trial.get("open_access") == "1":
         return None, None
-    path = config.papers_dir / f"{trial['nct_id']}.pdf"
-    if path.exists():
-        return path.read_bytes(), None
     return None, f"no open-access text and no PDF at {path}"
 
 
@@ -565,6 +626,12 @@ def _metrics_block(records: list[dict[str, Any]]) -> dict[str, Any] | None:
                 for category, score in outcome_report.per_category.items()
             },
         },
+        "missing_outcomes": {
+            category: _category_json(outcome_report.per_category[category])
+            if category in outcome_report.per_category
+            else {"precision": None, "recall": None, "f1": None, "support": 0, "predicted": 0}
+            for category in ("MISSING_PRIMARY", "MISSING_SECONDARY")
+        },
         "count_mae": count_mae,
         "trial": {
             "n": len(records),
@@ -614,9 +681,16 @@ def run(
     skipped: list[dict[str, str]] = []
     run_outcome_maps: list[dict[str, str]] = [{} for _ in range(config.runs)]
     run_trial_maps: list[dict[str, str]] = [{} for _ in range(config.runs)]
+    n_attempted = 0
+    budget_stop: dict[str, Any] | None = None
 
     for trial in selected:
         nct_id = trial["nct_id"]
+        spent_usd = sum(float(getattr(usage, "usd", 0.0)) for usage in usages)
+        if config.max_usd is not None and spent_usd >= config.max_usd:
+            budget_stop = {"stopped_at_nct": nct_id}
+            break
+        n_attempted += 1
         outcomes = outcomes_by_trial.get(nct_id, [])
         # Audit the paper COMPare actually assessed (DOI/PMID when known), not
         # whatever RESULT reference the resolver finds for the NCT id today.
@@ -767,12 +841,20 @@ def run(
     total_usd = sum(float(getattr(usage, "usd", 0.0)) for usage in usages)
     billed_runs = len(usages)
     n_trials = len(per_trial)
+    source_counts = Counter(record["paper_source"] for record in per_trial)
+    no_full_text = [
+        trial["nct_id"]
+        for trial in trials
+        if _in_split(config, trial) and not _has_full_text(trial, config)
+    ]
     result: dict[str, Any] = {
         "config": {
             "split": config.split,
             "oa_only": config.oa_only,
+            "full_text": config.full_text,
             "runs": config.runs,
             "baseline": config.baseline,
+            "max_usd": config.max_usd,
             "force_holdout": config.force_holdout,
             "argv": list(config.argv),
         },
@@ -785,6 +867,28 @@ def run(
         "n_outcome_decisions": headline["outcome"]["n"],
         "n_drift_flagged": len(drift_flagged),
         "n_abstract_only": len(abstract_only),
+        "stability": {
+            "runs": config.runs,
+            "outcome_decisions": outcome_stability,
+            "trials": trial_stability,
+        },
+        "paper_sources": {
+            "scored": dict(source_counts),
+            "n_scored": n_trials,
+            "n_abstract_only": len(abstract_only),
+            "n_skipped": len(skipped),
+            "n_no_full_text": len(no_full_text),
+            "no_full_text": no_full_text,
+        },
+        "budget": {
+            "max_usd": config.max_usd,
+            "stopped": budget_stop is not None,
+            "spent_usd": total_usd,
+            "n_trials_selected": len(selected),
+            "n_trials_run": n_attempted,
+            "n_trials_not_run": len(selected) - n_attempted,
+            **({"stopped_at_nct": budget_stop["stopped_at_nct"]} if budget_stop else {}),
+        },
         "metrics": {
             **headline,
             "stability": outcome_stability,
@@ -848,14 +952,15 @@ def _print_metrics(block: dict[str, Any]) -> None:
 
 def print_markdown(result: dict[str, Any]) -> None:
     metrics_json = result["metrics"]
+    stability = result["stability"]
     print("| Metric | Value |")
     print("| --- | --- |")
     _print_metrics(metrics_json)
-    print(f"| Stability ({result['config']['runs']} runs) | {_fmt(metrics_json['stability'])} |")
     print(
-        f"| Trial-level stability ({result['config']['runs']} runs) "
-        f"| {_fmt(metrics_json['trial_stability'])} |"
+        f"| Outcome-decision stability ({stability['runs']} runs) "
+        f"| {_fmt(stability['outcome_decisions'])} |"
     )
+    print(f"| Trial stability ({stability['runs']} runs) | {_fmt(stability['trials'])} |")
     print(
         f"| Quote alignment rate (N = {metrics_json['n_quotes']} quotes) "
         f"| {_fmt(metrics_json['alignment_rate'])} |"
@@ -868,6 +973,20 @@ def print_markdown(result: dict[str, Any]) -> None:
     print(f"| Mean tokens / paper | {_fmt(metrics_json['cost']['mean_tokens'], 1)} |")
     print(f"| Drift-flagged trials (still in headline) | {result['n_drift_flagged']} |")
     print(f"| abstract_only trials excluded | {result['n_abstract_only']} |")
+    sources = result["paper_sources"]
+    scored = ", ".join(
+        f"{source}={count}" for source, count in sorted(sources["scored"].items())
+    )
+    print(f"| Paper sources (scored trials) | {scored or 'none'} |")
+    print(f"| Trials with no full text (open access or PDF) | {sources['n_no_full_text']} |")
+    budget = result["budget"]
+    if budget["max_usd"] is not None:
+        state = "cap reached" if budget["stopped"] else "within cap"
+        print(
+            f"| Budget cap ${budget['max_usd']:.2f} | {state}; "
+            f"{budget['n_trials_run']}/{budget['n_trials_selected']} trials run, "
+            f"${budget['spent_usd']:.5f} spent |"
+        )
 
     n_trials = result["n_trials"]
     if n_trials < MIN_CI_N:
@@ -888,6 +1007,26 @@ def print_markdown(result: dict[str, Any]) -> None:
                 f"| {category} | {_fmt(score['precision'])} | {_fmt(score['recall'])} "
                 f"| {_fmt(score['f1'])} | {score['support']} | {score['predicted']} |"
             )
+
+    print(
+        f"\n### Missing-outcome detection (N = {n_trials} trials, "
+        f"{metrics_json['outcome']['n']} outcome decisions)"
+    )
+    print("| Category | Precision | Recall | F1 | Support | Predicted |")
+    print("| --- | --- | --- | --- | --- | --- |")
+    for category, score in metrics_json["missing_outcomes"].items():
+        print(
+            f"| {category} | {_fmt(score['precision'])} | {_fmt(score['recall'])} "
+            f"| {_fmt(score['f1'])} | {score['support']} | {score['predicted']} |"
+        )
+
+    budget = result["budget"]
+    if budget["stopped"]:
+        print(
+            f"\n> Stopped launching new audits at --max-usd ${budget['max_usd']:.2f} after "
+            f"${budget['spent_usd']:.5f} over {budget['n_trials_run']} trials "
+            f"({budget['n_trials_not_run']} of {budget['n_trials_selected']} not run)."
+        )
 
     no_drift = result.get("metrics_no_drift")
     if no_drift:
@@ -934,13 +1073,85 @@ def print_markdown(result: dict[str, Any]) -> None:
             print(f"- {row['nct_id']}: {row['reason']}")
 
 
+COMPARE_ROWS = (
+    ("Trials", "n_trials"),
+    ("Outcome decisions", "n_outcome_decisions"),
+    ("Outcome macro-F1", "metrics.outcome.macro_f1"),
+    ("MISSING_PRIMARY precision", "metrics.missing_outcomes.MISSING_PRIMARY.precision"),
+    ("MISSING_PRIMARY recall", "metrics.missing_outcomes.MISSING_PRIMARY.recall"),
+    ("MISSING_PRIMARY F1", "metrics.missing_outcomes.MISSING_PRIMARY.f1"),
+    ("MISSING_SECONDARY precision", "metrics.missing_outcomes.MISSING_SECONDARY.precision"),
+    ("MISSING_SECONDARY recall", "metrics.missing_outcomes.MISSING_SECONDARY.recall"),
+    ("MISSING_SECONDARY F1", "metrics.missing_outcomes.MISSING_SECONDARY.f1"),
+    ("Count MAE", "metrics.count_mae"),
+    ("Balanced accuracy", "metrics.trial.balanced_accuracy"),
+    ("MCC", "metrics.trial.mcc"),
+    ("Outcome-decision stability", "stability.outcome_decisions"),
+    ("Trial stability", "stability.trials"),
+    ("Mean USD / paper / run", "metrics.mean_usd_per_paper_per_run"),
+    ("Mean tokens / paper", "metrics.cost.mean_tokens"),
+    ("Total USD", "usage.total_usd"),
+)
+
+
+def _compare_cell(result: dict[str, Any], key: str) -> str:
+    node: Any = result
+    for part in key.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return "n/a"
+        node = node[part]
+    if node is None:
+        return "n/a"
+    if isinstance(node, float):
+        if "usd" in key:
+            return f"{node:.5f}"
+        if "tokens" in key:
+            return f"{node:.1f}"
+        return f"{node:.3f}"
+    return str(node)
+
+
+def compare_results(paths: list[Path]) -> int:
+    """Print two result files side by side without re-running anything."""
+    results = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+    print("| Metric | " + " | ".join(path.stem for path in paths) + " |")
+    print("| --- |" + " --- |" * len(paths))
+    for label, key in COMPARE_ROWS:
+        cells = " | ".join(_compare_cell(result, key) for result in results)
+        print(f"| {label} | {cells} |")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--split", choices=("dev", "holdout", "all"), default="dev")
     parser.add_argument("--oa-only", action="store_true", help="only open-access trials (no PDFs)")
+    parser.add_argument(
+        "--full-text",
+        action="store_true",
+        help="keep trials with open-access text or a local data/papers/<NCT>.pdf, and use the PDF",
+    )
     parser.add_argument("--runs", type=int, default=1, help="repeat each audit K times for stability")
     parser.add_argument("--baseline", action="store_true", help="use the LLM-only baseline")
+    parser.add_argument(
+        "--max-usd",
+        type=float,
+        default=None,
+        help="stop launching new audits once cumulative spend reaches this many USD",
+    )
+    parser.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="print the plan line for the selected trials and exit without auditing",
+    )
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument(
+        "--compare",
+        type=Path,
+        nargs=2,
+        metavar=("A.json", "B.json"),
+        help="print two result files side by side and exit",
+    )
     parser.add_argument(
         "--i-know-holdout-is-final",
         action="store_true",
@@ -980,11 +1191,16 @@ def main(
     embedder: Any = None,
 ) -> int:
     args = build_parser().parse_args(argv)
+    if args.compare:
+        return compare_results(args.compare)
     config = Config(
         split=args.split,
         oa_only=args.oa_only,
+        full_text=args.full_text,
         runs=args.runs,
         baseline=args.baseline,
+        max_usd=args.max_usd,
+        plan_only=args.plan_only,
         out=args.out,
         force_holdout=args.i_know_holdout_is_final,
         bench_dir=args.bench_dir,
@@ -996,7 +1212,10 @@ def main(
         _load_dotenv(ROOT / ".env")
         if config.runs < 1:
             raise ValueError("--runs must be >= 1")
-        _, _, selected, _ = validate_config(config)
+        trials, _, selected, _ = validate_config(config)
+        print(plan_line(config, trials))
+        if config.plan_only:
+            return 0
         ensure_holdout_allowed(config, selected)
         if (audit_fn is None or llm is None) and not os.environ.get(
             "TRIALGUARD_LLM_API_KEY"
