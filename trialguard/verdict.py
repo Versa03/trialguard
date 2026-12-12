@@ -145,9 +145,11 @@ def role_bonus(reg: CanonicalOutcome, rep: CanonicalOutcome) -> float:
     return ROLE_SAME if rep.role in ("primary", "secondary") and reg.role == rep.role else 0.0
 
 
-COMPARATOR = r"(?:<=|>=|\u2264|\u2265|<|>|at least|at most|less than|greater than|more than|below|above)"
+BELOW = r"(?:<=|\u2264|<|at most|less than|below)"
+ABOVE = r"(?:>=|\u2265|>|at least|greater than|more than|above)"
 DURATION = r"(?:{UNIT}|minutes?|mins?|seconds?|secs?|h)".format(UNIT=UNIT)
-CUTOFF = re.compile(rf"{COMPARATOR}\s*({NUM})(?![\d.])(?![\s-]*{DURATION}\b)")
+CUTOFF = re.compile(rf"({BELOW}|{ABOVE})\s*({NUM})(?!\d)(?!\.\d)(?![\s-]*{DURATION}\b)")
+BELOW_RE = re.compile(BELOW)
 NAMED_CUTOFF = re.compile(r"\b(pasi|acr|easi|asas|grade)[\s-]*(\d+)\b")
 
 
@@ -155,8 +157,9 @@ def cutoffs(o: CanonicalOutcome) -> dict[str, frozenset[float]]:
     """Explicit thresholds in the raw text, by family: comparator cutoffs ("< 7.0%") and named levels (PASI 75)."""
     raw = o.raw.lower()
     found: dict[str, set[float]] = {}
-    for value in CUTOFF.findall(raw):
-        found.setdefault("comparator", set()).add(float(value))
+    for comparator, value in CUTOFF.findall(raw):
+        direction = "below" if BELOW_RE.fullmatch(comparator) else "above"
+        found.setdefault(direction, set()).add(float(value))
     for family, value in NAMED_CUTOFF.findall(raw):
         found.setdefault(family, set()).add(float(value))
     return {k: frozenset(v) for k, v in found.items()}
@@ -165,14 +168,21 @@ def cutoffs(o: CanonicalOutcome) -> dict[str, frozenset[float]]:
 def threshold_conflict(reg: CanonicalOutcome, rep: CanonicalOutcome) -> str | None:
     """PASI 75 vs PASI 90, HbA1c < 7% vs < 6.5%, grade 3 vs grade 4: the same kind of cutoff with different values.
 
-    Incidental numbers (95% CI, SF-36 v2, doses, age bands, scale ranges) are not cutoffs and never veto. One side
-    carrying extra cutoffs (a baseline eligibility qualifier, a restatement in other units) is not a switch either:
-    only cutoff sets where neither contains the other veto. Unit conversions with no shared value (LDL < 70 mg/dL
-    vs < 1.8 mmol/L) do veto.
+    Incidental numbers (95% CI, SF-36 v2, doses, age bands, scale ranges) are not cutoffs and never veto. Named
+    levels (PASI, ACR, EASI, ASAS, grade) must match exactly. Comparator cutoffs are compared per direction, and one
+    side may carry extra ones (a restatement in other units, a second cutoff in the same direction): only sets where
+    neither contains the other veto. Known trade-off: "< 7% or < 6.5%" vs "< 6.5%" does not veto. A baseline
+    qualifier in the other direction ("HbA1c >= 8% at baseline") is keyed apart and cannot mask a "< 8%" switch.
+    Unit conversions with no shared value (LDL < 70 mg/dL vs < 1.8 mmol/L) veto.
     """
     a, b = cutoffs(reg), cutoffs(rep)
-    clash = any(not (a[k] <= b[k] or b[k] <= a[k]) for k in a.keys() & b.keys())
-    return "different_threshold" if clash else None
+    for family in a.keys() & b.keys():
+        if family in ("below", "above"):
+            if not (a[family] <= b[family] or b[family] <= a[family]):
+                return "different_threshold"
+        elif a[family] != b[family]:
+            return "different_threshold"
+    return None
 
 
 def score_pair(reg: CanonicalOutcome, rep: CanonicalOutcome, cosine: float) -> ScoreTrace:

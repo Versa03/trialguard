@@ -250,3 +250,22 @@ def test_durations_are_not_cutoffs(text):
 
 def test_a_leading_timepoint_does_not_swallow_the_measure_number():
     assert verdict.matching_text("at week 12 6 minute walk distance") == "6 minute walk distance"
+
+
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("DAS28 < 2.6.", "DAS28 < 3.2."),
+        ("mRS <= 2.", "mRS <= 1."),
+        ("PASI 75 and PASI 90", "PASI 75"),
+        ("ACR 20 and ACR 50", "ACR 20"),
+        ("grade 3 or grade 4 adverse events", "grade 4 adverse events"),
+        ("HbA1c < 7.0% in patients with HbA1c >= 8.0% at baseline", "HbA1c < 8.0%"),
+    ],
+)
+def test_these_cutoff_pairs_veto(a, b):
+    assert verdict.threshold_conflict(registered(a)[0], reported(b)) == "different_threshold"
+
+
+def test_sentence_final_cutoff_is_read():
+    assert verdict.cutoffs(registered("HbA1c < 7.")[0]) == {"below": frozenset({7.0})}
