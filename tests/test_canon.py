@@ -631,3 +631,53 @@ def test_short_acronyms_do_not_expand_in_lowercase_context(
 )
 def test_uppercase_short_acronyms_expand(acronym: str, expected: str) -> None:
     assert expected in registered(f"incidence of {acronym}").text
+
+
+def test_generic_registered_measure_falls_back_to_description() -> None:
+    outcome = RegisteredOutcome(
+        id="P1",
+        role="primary",
+        measure="Composite Safety Endpoint",
+        description=(
+            "Composite of cardiac death, myocardial infarction and "
+            "definite/probable stent thrombosis at one year"
+        ),
+        time_frame="one year",
+    )
+    item = canonicalize_registered(outcome)[0]
+    assert "composite safety endpoint" not in item.text
+    assert "stent thrombosis" in item.text
+    assert "myocardial infarction" in item.text
+    assert item.is_composite
+
+
+def test_specific_registered_measure_still_ignores_description() -> None:
+    outcome = RegisteredOutcome(
+        id="P1",
+        role="primary",
+        measure="Overall Survival",
+        description="a statistical analysis plan that is not the measure",
+        time_frame="2 years",
+    )
+    item = canonicalize_registered(outcome)[0]
+    assert item.text == "overall survival"
+
+
+def test_generic_measure_without_description_is_kept() -> None:
+    item = registered("Primary Efficacy Endpoint")
+    assert "primary efficacy endpoint" in item.text
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("Modified Rankin Scale (MRS) score", "modified rankin scale"),
+        ("daily accelerometer units", "daily accelerometry units"),
+        ("reduction in LDL-C level", "change in ldl cholesterol level"),
+        ("objective response rate", "response rate"),
+        ("quality of life (FKSI-DRS)", "disease related symptoms"),
+    ],
+)
+def test_reported_outcome_synonyms_canonicalize(raw: str, expected: str) -> None:
+    item = reported(raw)
+    assert expected in item.text

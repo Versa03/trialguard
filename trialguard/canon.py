@@ -515,6 +515,7 @@ def _make_outcome(
     timepoint: int | None,
     is_composite: bool,
     components: frozenset[str],
+    kind: str = "endpoint",
 ) -> CanonicalOutcome:
     return CanonicalOutcome(
         source_id=source_id,
@@ -527,15 +528,45 @@ def _make_outcome(
         timepoint_days=timepoint,
         is_composite=is_composite,
         components=components,
+        kind=kind,
     )
+
+
+# A registered "measure" that names only the role or kind of endpoint ("Composite Safety
+# Endpoint", "Primary Efficacy Endpoint") carries no measure content; the description does.
+_GENERIC_MEASURE = frozenset(
+    {
+        "primary",
+        "secondary",
+        "co",
+        "composite",
+        "safety",
+        "efficacy",
+        "effectiveness",
+        "endpoint",
+        "end",
+        "point",
+        "outcome",
+        "measure",
+    }
+)
+
+
+def _is_generic_measure(measure: str) -> bool:
+    tokens = _tokens(_canonical_text(measure))
+    return bool(tokens) and tokens <= _GENERIC_MEASURE
 
 
 def canonicalize_registered(o: RegisteredOutcome) -> tuple[CanonicalOutcome, ...]:
     measure = o.measure.strip()
     description = o.description.strip()
     # Description is a fallback only: the registered measure is what the trial
-    # promised, and descriptions often restate statistical analysis plans.
+    # promised, and descriptions often restate statistical analysis plans. A
+    # measure that is a bare role/kind label ("Composite Safety Endpoint") is
+    # the exception — it names nothing, so the description is the measure.
     source = measure or description
+    if description and _is_generic_measure(measure):
+        source = description
     text = _canonical_text(source)
     is_composite, components = _composite(measure=measure, description=description)
     metric = _resolve_metric(measure, description)
@@ -577,6 +608,7 @@ def canonicalize_reported(o: AlignedOutcome, index: int) -> CanonicalOutcome:
         timepoint=max(days) if days else None,
         is_composite=is_composite,
         components=components,
+        kind=o.outcome.kind,
     )
 
 

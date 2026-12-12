@@ -175,6 +175,18 @@
     "MI": {
       "expand": "myocardial infarction",
       "contexts": {}
+    },
+    "MRS": {
+      "expand": "modified rankin scale",
+      "contexts": {}
+    },
+    "FKSI-DRS": {
+      "expand": "functional assessment of cancer therapy disease related symptoms",
+      "contexts": {}
+    },
+    "AAU": {
+      "expand": "accelerometry units",
+      "contexts": {}
     }
   },
   "spellings": {
@@ -254,7 +266,10 @@
     "proportion of subjects with": "proportion of patients with",
     "heart failure hospitalisation": "hospitalisation for heart failure",
     "hospitalisation due to heart failure": "hospitalisation for heart failure",
-    "hospitalisation for worsening heart failure": "hospitalisation for heart failure"
+    "hospitalisation for worsening heart failure": "hospitalisation for heart failure",
+    "accelerometer units": "accelerometry units",
+    "objective response": "response",
+    "reduction": "change"
   },
   "stopwords": [
     "a", "an", "the", "of", "in", "on", "at", "to", "for", "and", "or",

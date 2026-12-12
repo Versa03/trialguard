@@ -230,3 +230,27 @@ def test_framing_words_do_not_make_different_measures_match():
 
 def test_framing_only_text_is_kept_rather_than_emptied():
     assert verdict.matching_text("number of participants with") == "number of participants with"
+
+
+def test_only_endpoint_kind_can_be_new():
+    registered = [reg("P1", "mortality all cause")]
+    reported = [
+        rep(0, "fatigue").model_copy(update={"kind": "safety_event"}),
+        rep(1, "os by pd l1 expression").model_copy(update={"kind": "subgroup"}),
+        rep(2, "nausea episodes"),
+    ]
+    decisions = run(registered, reported)
+    assert [(d.registered_id, d.reported_index, d.category) for d in decisions] == [
+        ("P1", None, Category.MISSING_PRIMARY),
+        (None, 2, Category.NEW_SECONDARY),
+    ]
+
+
+def test_tagged_report_can_still_match_a_registered_outcome():
+    registered = [reg("S1", "os by pd l1 expression level", role="secondary")]
+    reported = [
+        rep(0, "os by pd l1 expression", role="secondary").model_copy(
+            update={"kind": "subgroup"}
+        )
+    ]
+    assert [d.category for d in run(registered, reported)] == [Category.MATCHED_EXACT]

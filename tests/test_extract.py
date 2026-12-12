@@ -1148,3 +1148,26 @@ def test_redacted_transport_error_does_not_chain_the_original() -> None:
 
 def test_explicit_nan_price_falls_back() -> None:
     assert OpenAICompatibleClient(api_key="k", model="m", usd_per_mtok_in=float("nan")).usd_per_mtok_in == 0.05
+
+
+def test_outcome_schema_and_prompt_include_kind() -> None:
+    item_schema = OUTCOME_SCHEMA["properties"]["outcomes"]["items"]
+    assert "kind" in item_schema["required"]
+    assert set(item_schema["properties"]["kind"]["enum"]) == {
+        "endpoint",
+        "subgroup",
+        "safety_event",
+        "baseline",
+        "sensitivity",
+        "process",
+    }
+    prompt = build_prompt(make_paper())
+    assert "kind" in prompt
+
+
+def test_kind_is_validated_and_defaults_to_endpoint() -> None:
+    from trialguard.extract import _validate_payload
+
+    payload = {"outcomes": [{"measure": "x", "quote": "q", "section": "results"}]}
+    outcomes = _validate_payload(payload)
+    assert outcomes[0].kind == "endpoint"

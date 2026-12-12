@@ -419,7 +419,9 @@ def decide(
 
     matched_composites = [registered[i] for i, _ in matches.values() if registered[i].is_composite]
     for j, rep in enumerate(reported):
-        if j in explained or any(canon.is_component_of(c, rep) for c in matched_composites):
+        if j in explained or rep.kind != "endpoint":
+            continue
+        if any(canon.is_component_of(c, rep) for c in matched_composites):
             continue
         category = Category.NEW_PRIMARY if rep.role == "primary" else Category.NEW_SECONDARY
         out.append(Decision(category=category, major=is_major(category, None), reported_index=j))

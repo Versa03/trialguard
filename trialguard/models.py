@@ -10,6 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 RegisteredRole = Literal["primary", "secondary"]
 ReportedRole = Literal["primary", "secondary", "unspecified"]
+ReportedKind = Literal[
+    "endpoint", "subgroup", "safety_event", "baseline", "sensitivity", "process"
+]
 PaperSource = Literal["oa_xml", "author_manuscript", "pdf", "abstract_only"]
 
 
@@ -72,6 +75,7 @@ class ExtractedOutcome(Frozen):
     metric: str | None = None
     timepoint_raw: str | None = None
     reported_role: ReportedRole = "unspecified"
+    kind: ReportedKind = "endpoint"
     quote: str
     section: str
 
@@ -108,6 +112,7 @@ class CanonicalOutcome(Frozen):
     timepoint_days: int | None = None
     is_composite: bool = False
     components: frozenset[str] = frozenset()  # canonical component texts when is_composite
+    kind: ReportedKind = "endpoint"  # what the paper presents the reported outcome as
 
 
 class Category(StrEnum):
