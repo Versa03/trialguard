@@ -43,16 +43,6 @@
     "href": "https://spreadsheets.google.com/feeds/list/1EgNcKJ_p4v7P0JNq5GSElKGvDX88z8QZN52n8C-yQAc/od6/public/values?alt=json-in-script"
    }
   ],
-  "author": [
-   {
-    "name": {
-     "$t": "henry.m.drysdale"
-    },
-    "email": {
-     "$t": "henry.m.drysdale@gmail.com"
-    }
-   }
-  ],
   "openSearch$totalResults": {
    "$t": "67"
   },

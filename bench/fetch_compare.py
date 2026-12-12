@@ -176,7 +176,10 @@ def fetch_compare(
     if refresh or not master_path.exists():
         text = fetch_master_fn(client)
         entries = parse_master(text)
-        _write_atomic(master_path, json.dumps(json.loads(_wrap(text)), indent=1) + "\n")
+        _write_atomic(
+            master_path,
+            json.dumps(_scrub_contact_fields(json.loads(_wrap(text))), indent=1) + "\n",
+        )
     else:
         entries = parse_master(json.loads(master_path.read_text(encoding="utf-8")))
 
@@ -234,6 +237,26 @@ def _wrap(raw: str) -> str:
     if start == -1 or end <= start:
         raise ValueError("master sheet is not a JSON callback")
     return text[start + 1 : end]
+
+
+_CONTACT_KEYS = frozenset({"author", "email"})
+
+
+def _scrub_contact_fields(node: Any) -> Any:
+    """Drop feed metadata that identifies a person (author name, email address).
+
+    The sheet's ``feed.author`` block carries the owner's Google account; none of
+    it is assessment data, so a saved master.json must never contain it.
+    """
+    if isinstance(node, dict):
+        return {
+            key: _scrub_contact_fields(value)
+            for key, value in node.items()
+            if key.lower() not in _CONTACT_KEYS
+        }
+    if isinstance(node, list):
+        return [_scrub_contact_fields(value) for value in node]
+    return node
 
 
 def build_parser() -> argparse.ArgumentParser:
