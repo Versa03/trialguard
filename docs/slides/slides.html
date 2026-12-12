@@ -1,0 +1,1382 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1920">
+  <title>TrialGuard — Deterministic Clinical-Trial Outcome-Switching Audits</title>
+  <style>
+    :root {
+      --ink: #1c2430;
+      --ink-soft: #4a5568;
+      --ink-muted: #64748b;
+      --paper: #faf9f6;
+      --card: #ffffff;
+      --line: #e3e0d8;
+      --line-strong: #cfc9bc;
+      --accent: #0e5f8a;
+      --accent-ink: #0a4a6e;
+      --accent-soft: #e8f3f8;
+      --major: #a3271f;
+      --major-soft: #f7e8e6;
+      --ok: #2f6b3a;
+      --ok-soft: #e9f1e9;
+      --warn: #8a5a00;
+      --warn-soft: #faf3e0;
+      --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+    }
+
+    @page {
+      size: 1920px 1080px;
+      margin: 0;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #e5e2da;
+      color: var(--ink);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .slide {
+      width: 1920px;
+      height: 1080px;
+      background: var(--paper);
+      position: relative;
+      overflow: hidden;
+      padding: 72px 96px 68px;
+      display: flex;
+      flex-direction: column;
+      page-break-after: always;
+      break-after: page;
+    }
+
+    .slide:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+
+    @media screen {
+      body {
+        padding: 32px 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 32px;
+      }
+      .slide {
+        box-shadow: 0 18px 48px rgba(28, 36, 48, 0.14);
+      }
+    }
+
+    @media print {
+      html, body {
+        background: var(--paper);
+        padding: 0;
+      }
+    }
+
+    /* ---------- Top & Bottom Chrome ---------- */
+    .slide-accent-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 7px;
+      background: var(--accent);
+    }
+
+    .slide-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      border-bottom: 1.5px solid var(--line);
+      padding-bottom: 22px;
+      margin-bottom: 40px;
+    }
+
+    .kicker {
+      margin: 0 0 10px;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .slide-title {
+      margin: 0;
+      font-family: var(--serif);
+      font-size: 52px;
+      font-weight: 600;
+      line-height: 1.12;
+      letter-spacing: -0.012em;
+      color: var(--ink);
+    }
+
+    .slide-subtitle {
+      margin: 10px 0 0;
+      font-size: 23px;
+      line-height: 1.4;
+      color: var(--ink-soft);
+    }
+
+    .header-meta {
+      font-family: var(--mono);
+      font-size: 16px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      padding-bottom: 6px;
+    }
+
+    .slide-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .slide-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid var(--line);
+      padding-top: 16px;
+      margin-top: 28px;
+      font-size: 16px;
+      color: var(--ink-muted);
+    }
+
+    .slide-footer strong {
+      color: var(--ink-soft);
+      font-weight: 600;
+    }
+
+    .slide-num {
+      font-family: var(--mono);
+      font-size: 16px;
+      color: var(--ink-soft);
+    }
+
+    /* ---------- Shared Components ---------- */
+    .card {
+      background: var(--card);
+      border: 1.5px solid var(--line);
+      border-radius: 14px;
+      padding: 28px 32px;
+    }
+
+    .card-accent {
+      border-top: 4px solid var(--accent);
+    }
+
+    .card-major {
+      border-top: 4px solid var(--major);
+    }
+
+    .card-ok {
+      border-top: 4px solid var(--ok);
+    }
+
+    .card-warn {
+      border-top: 4px solid var(--warn);
+    }
+
+    .card-label {
+      margin: 0 0 12px;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--ink-soft);
+    }
+
+    .badge {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 5px 12px;
+      border-radius: 7px;
+      white-space: nowrap;
+    }
+
+    .badge-ok { background: var(--ok-soft); color: var(--ok); }
+    .badge-major { background: var(--major-soft); color: var(--major); }
+    .badge-warn { background: var(--warn-soft); color: var(--warn); }
+    .badge-accent { background: var(--accent-soft); color: var(--accent-ink); }
+    .badge-neutral { background: var(--paper); color: var(--ink-soft); border: 1px solid var(--line); }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.9em;
+      background: #f1efe9;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      padding: 2px 7px;
+      color: var(--ink);
+    }
+
+    pre {
+      margin: 0;
+      background: #1c2430;
+      color: #edf2f7;
+      border-radius: 10px;
+      padding: 18px 22px;
+      font-family: var(--mono);
+      font-size: 17px;
+      line-height: 1.5;
+      overflow: hidden;
+    }
+
+    pre .cm { color: #94a3b8; }
+    pre .kw { color: #7dd3fc; }
+    pre .str { color: #bbf7d0; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 32px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 28px;
+    }
+
+    ul.clean {
+      margin: 0;
+      padding-left: 24px;
+      font-size: 22px;
+      line-height: 1.55;
+      color: var(--ink);
+    }
+
+    ul.clean li {
+      margin-bottom: 14px;
+    }
+
+    ul.clean li:last-child {
+      margin-bottom: 0;
+    }
+
+    .muted { color: var(--ink-soft); }
+
+    /* ---------- Slide 1: Title ---------- */
+    .title-slide {
+      justify-content: space-between;
+      padding: 92px 108px 72px;
+    }
+
+    .title-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 0.75fr;
+      gap: 64px;
+      align-items: center;
+      flex: 1;
+    }
+
+    .title-kicker {
+      display: inline-block;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 8px 16px;
+      border-radius: 999px;
+      margin-bottom: 28px;
+    }
+
+    .title-h1 {
+      margin: 0 0 24px;
+      font-family: var(--serif);
+      font-size: 108px;
+      font-weight: 600;
+      line-height: 1.0;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    .title-tagline {
+      margin: 0 0 22px;
+      font-size: 32px;
+      line-height: 1.38;
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    .title-sub {
+      margin: 0 0 42px;
+      font-size: 24px;
+      line-height: 1.45;
+      color: var(--ink-soft);
+    }
+
+    .title-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    .link-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--card);
+      border: 1.5px solid var(--line-strong);
+      border-radius: 10px;
+      padding: 13px 20px;
+      font-family: var(--mono);
+      font-size: 19px;
+      color: var(--accent-ink);
+      font-weight: 600;
+    }
+
+    .link-pill .pill-k {
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+    }
+
+    .title-diagram {
+      background: var(--card);
+      border: 1.5px solid var(--line);
+      border-radius: 18px;
+      padding: 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .principle-step {
+      border-radius: 12px;
+      padding: 22px 24px;
+      border: 1.5px solid var(--line);
+      background: var(--paper);
+    }
+
+    .principle-step.llm {
+      background: var(--warn-soft);
+      border-color: #d9a036;
+    }
+
+    .principle-step.det {
+      background: var(--ok-soft);
+      border-color: #6ea378;
+    }
+
+    .principle-step h3 {
+      margin: 8px 0 6px;
+      font-family: var(--serif);
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .principle-step p {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.45;
+      color: var(--ink-soft);
+    }
+
+    .arrow-down {
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--ink-muted);
+      line-height: 1;
+    }
+
+    /* ---------- Slide 2: Problem ---------- */
+    .stat-hero {
+      display: flex;
+      align-items: baseline;
+      gap: 20px;
+      margin: 8px 0 16px;
+    }
+
+    .stat-big {
+      font-family: var(--serif);
+      font-size: 96px;
+      font-weight: 700;
+      line-height: 0.95;
+      color: var(--major);
+    }
+
+    .stat-unit {
+      font-size: 26px;
+      font-weight: 600;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+
+    .waffle {
+      display: grid;
+      grid-template-columns: repeat(14, 1fr);
+      gap: 8px;
+      margin: 22px 0 18px;
+    }
+
+    .waffle-cell {
+      height: 26px;
+      border-radius: 5px;
+    }
+
+    .waffle-cell.disc { background: var(--major); }
+    .waffle-cell.ok { background: var(--ok); opacity: 0.78; }
+    .waffle-cell.empty { background: transparent; }
+
+    .citation {
+      font-size: 17px;
+      color: var(--ink-soft);
+      line-height: 1.45;
+      border-top: 1px solid var(--line);
+      padding-top: 14px;
+      margin-top: 16px;
+    }
+
+    /* ---------- Slide 3: What TrialGuard Does ---------- */
+    .io-grid {
+      display: grid;
+      grid-template-columns: 0.72fr 1.28fr;
+      gap: 34px;
+      flex: 1;
+      align-items: stretch;
+    }
+
+    .cat-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .mini-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 18px;
+      margin-top: 14px;
+    }
+
+    .mini-table th {
+      text-align: left;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      padding: 10px 12px;
+      border-bottom: 1.5px solid var(--line);
+      background: var(--paper);
+    }
+
+    .mini-table td {
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: middle;
+    }
+
+    .mini-table tr:last-child td { border-bottom: none; }
+
+    /* ---------- Slide 4: Architecture ---------- */
+    .arch-frame {
+      background: var(--card);
+      border: 1.5px solid var(--line);
+      border-radius: 14px;
+      padding: 20px 24px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      margin-bottom: 26px;
+    }
+
+    .arch-frame img {
+      width: 100%;
+      max-height: 490px;
+      object-fit: contain;
+      display: block;
+    }
+
+    .stage-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 16px;
+    }
+
+    .stage-card {
+      background: var(--card);
+      border: 1.5px solid var(--line);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+
+    .stage-card.is-llm {
+      background: var(--warn-soft);
+      border-color: #d9a036;
+    }
+
+    .stage-card.is-det {
+      background: var(--ok-soft);
+      border-color: #6ea378;
+    }
+
+    .stage-num {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+
+    .stage-card h4 {
+      margin: 0 0 6px;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .stage-card p {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.4;
+      color: var(--ink-soft);
+    }
+
+    /* ---------- Slide 5: Key Design Choice ---------- */
+    .formula-box {
+      background: var(--paper);
+      border: 1.5px solid var(--line-strong);
+      border-left: 5px solid var(--ok);
+      border-radius: 10px;
+      padding: 16px 20px;
+      font-family: var(--mono);
+      font-size: 18px;
+      color: var(--ink);
+      margin-top: 18px;
+      line-height: 1.5;
+    }
+
+    .pillar-title {
+      margin: 10px 0 14px;
+      font-family: var(--serif);
+      font-size: 32px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    /* ---------- Slide 6: Demo Flow ---------- */
+    .demo-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+    }
+
+    .demo-card h3 {
+      margin: 8px 0 8px;
+      font-family: var(--serif);
+      font-size: 28px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .demo-card p {
+      margin: 0;
+      font-size: 19px;
+      line-height: 1.5;
+      color: var(--ink-soft);
+    }
+
+    /* ---------- Slide 7: Benchmark ---------- */
+    .bench-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 32px;
+      flex: 1;
+      align-items: stretch;
+    }
+
+    .bench-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 21px;
+      margin-top: 16px;
+    }
+
+    .bench-table th {
+      text-align: left;
+      font-size: 14px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      padding: 12px 14px;
+      border-bottom: 2px solid var(--line-strong);
+      background: var(--paper);
+    }
+
+    .bench-table th.num,
+    .bench-table td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      font-family: var(--mono);
+    }
+
+    .bench-table td {
+      padding: 14px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .bench-table tr:last-child td { border-bottom: none; }
+
+    .val-win {
+      color: var(--ok);
+      font-weight: 700;
+    }
+
+    .val-tbd {
+      color: var(--ink-muted);
+      font-style: italic;
+    }
+
+    .bench-note {
+      margin-top: 18px;
+      padding: 14px 18px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      font-size: 16px;
+      line-height: 1.48;
+      color: var(--ink-soft);
+    }
+
+    #holdout {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border-style: dashed;
+      border-width: 2px;
+      border-color: var(--accent);
+      background: #fdfdfc;
+    }
+
+    /* ---------- Slide 8: Limitations ---------- */
+    .limit-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 26px;
+      flex: 1;
+    }
+
+    .limit-card h3 {
+      margin: 0 0 10px;
+      font-family: var(--serif);
+      font-size: 26px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .limit-card p {
+      margin: 0;
+      font-size: 20px;
+      line-height: 1.5;
+      color: var(--ink-soft);
+    }
+
+    /* ---------- Slide 9: Closing ---------- */
+    .closing-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+    }
+
+    .closing-h1 {
+      margin: 0 0 18px;
+      font-family: var(--serif);
+      font-size: 88px;
+      font-weight: 600;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+    }
+
+    .closing-sub {
+      margin: 0 0 52px;
+      font-size: 28px;
+      color: var(--ink-soft);
+      max-width: 1080px;
+      line-height: 1.4;
+    }
+
+    .closing-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 28px;
+      width: 100%;
+      max-width: 1660px;
+      text-align: left;
+    }
+
+    .closing-card-val {
+      margin: 10px 0 8px;
+      font-family: var(--mono);
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--accent-ink);
+      white-space: nowrap;
+    }
+
+    .closing-card-desc {
+      margin: 0;
+      font-size: 18px;
+      color: var(--ink-soft);
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== SLIDE 1: TITLE ==================== -->
+  <section class="slide title-slide">
+    <div class="slide-accent-bar"></div>
+    <div class="title-grid">
+      <div>
+        <div class="title-kicker">Agent Stack 48 · Track 01 · Specialized AI Agents</div>
+        <h1 class="title-h1">TrialGuard</h1>
+        <p class="title-tagline">Deterministic clinical-trial outcome-switching audits over Web UI, REST, and MCP.</p>
+        <p class="title-sub">Every verdict is deterministic. Every claim carries its verbatim evidence.</p>
+        <div class="title-links">
+          <div class="link-pill"><span class="pill-k">Live</span> https://trialguard-8a9u.onrender.com</div>
+          <div class="link-pill"><span class="pill-k">Repo</span> github.com/Versa03/trialguard</div>
+          <div class="link-pill"><span class="pill-k">License</span> MIT</div>
+        </div>
+      </div>
+
+      <div class="title-diagram">
+        <div class="principle-step">
+          <span class="badge badge-accent">INPUT</span>
+          <h3>Identifier + Paper</h3>
+          <p>NCT ID, PMID, PMCID, or DOI — plus open-access XML or optional PDF upload.</p>
+        </div>
+        <div class="arrow-down">↓</div>
+        <div class="principle-step llm">
+          <span class="badge badge-warn">ONLY LLM STEP</span>
+          <h3>Blind Extraction</h3>
+          <p>Reads the paper without seeing the registry. Quotes verified verbatim; 3-sample consensus.</p>
+        </div>
+        <div class="arrow-down">↓</div>
+        <div class="principle-step det">
+          <span class="badge badge-ok">PURE PYTHON</span>
+          <h3>Deterministic Verdict</h3>
+          <p>Canonicalization, conflict vetoes, and pooled Hungarian matching decide every discrepancy.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span><strong>TrialGuard</strong> · LLM extracts, Python decides</span>
+      <span class="slide-num">01 / 09</span>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 2: THE PROBLEM ==================== -->
+  <section class="slide">
+    <div class="slide-accent-bar"></div>
+    <div class="slide-header">
+      <div>
+        <p class="kicker">The Problem</p>
+        <h2 class="slide-title">Outcome switching is widespread in clinical trials</h2>
+      </div>
+      <div class="header-meta">COMPare · Trials (2019)</div>
+    </div>
+
+    <div class="slide-body">
+      <div class="grid-2" style="flex: 1; align-items: stretch;">
+        <div class="card card-major" style="display: flex; flex-direction: column; justify-content: space-between;">
+          <div>
+            <p class="card-label">Empirical baseline — COMPare Project</p>
+            <div class="stat-hero">
+              <div class="stat-big">58 / 67</div>
+              <div class="stat-unit">trials had outcome<br>discrepancies</div>
+            </div>
+            <p style="font-size: 21px; line-height: 1.5; color: var(--ink-soft); margin: 0;">
+              Published across five leading medical journals: pre-registered outcomes silently omitted, unprespecified outcomes added, or primary and secondary roles swapped.
+            </p>
+            <div class="waffle" aria-label="58 of 67 trials with discrepancies">
+              <!-- 58 discrepant cells + 9 consistent cells = 67 trials -->
+              <span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span>
+              <span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span>
+              <span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span>
+              <span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell disc"></span>
+              <span class="waffle-cell disc"></span><span class="waffle-cell disc"></span><span class="waffle-cell ok"></span><span class="waffle-cell ok"></span><span class="waffle-cell ok"></span><span class="waffle-cell ok"></span><span class="waffle-cell ok"></span><span class="waffle-cell ok"></span><span class="waffle-cell ok"></span><span class="waffle-cell ok"></span><span class="waffle-cell ok"></span><span class="waffle-cell empty"></span><span class="waffle-cell empty"></span><span class="waffle-cell empty"></span>
+            </div>
+            <div style="display: flex; gap: 24px; font-size: 16px; color: var(--ink-soft);">
+              <span><strong style="color: var(--major);">■ 58</strong> with discrepancies</span>
+              <span><strong style="color: var(--ok);">■ 9</strong> without discrepancies</span>
+            </div>
+          </div>
+          <div class="citation">
+            Goldacre et al., <em>Trials</em> 2019;20:118 · <code>doi:10.1186/s13063-019-3173-2</code>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 28px;">
+          <div class="card card-accent" style="flex: 1;">
+            <p class="card-label">What fails between registry and publication</p>
+            <ul class="clean">
+              <li><strong>Omitted outcomes:</strong> pre-registered primary or secondary endpoints never appear in the paper.</li>
+              <li><strong>Unprespecified additions:</strong> new outcomes are introduced after data collection without disclosure.</li>
+              <li><strong>Role &amp; definition shifts:</strong> primary endpoints demoted to secondary, secondaries promoted, or metrics and timepoints silently altered.</li>
+            </ul>
+          </div>
+
+          <div class="card" style="flex: 1;">
+            <p class="card-label">Prior art &amp; why TrialGuard is different</p>
+            <p style="font-size: 21px; line-height: 1.55; margin: 0 0 14px; color: var(--ink);">
+              Automated checkers such as <strong>RegCheck</strong> (Cummins et al., medRxiv 2026; <code>doi:10.64898/2026.07.30.26358885</code>) ask an LLM to judge whether an outcome changed.
+            </p>
+            <p style="font-size: 21px; line-height: 1.55; margin: 0; color: var(--ink-soft);">
+              <strong>TrialGuard separates reading from judging:</strong> the LLM only extracts reported outcomes with verbatim quotes, and pure Python decides every discrepancy deterministically.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span><strong>TrialGuard</strong> · Problem &amp; motivation</span>
+      <span class="slide-num">02 / 09</span>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 3: WHAT TRIALGUARD DOES ==================== -->
+  <section class="slide">
+    <div class="slide-accent-bar"></div>
+    <div class="slide-header">
+      <div>
+        <p class="kicker">Product Overview</p>
+        <h2 class="slide-title">Identifier in, audited outcome table out</h2>
+      </div>
+      <div class="header-meta">Web UI · REST · MCP</div>
+    </div>
+
+    <div class="slide-body">
+      <div class="io-grid">
+        <div class="card card-accent" style="display: flex; flex-direction: column; justify-content: space-between;">
+          <div>
+            <p class="card-label">1. Input</p>
+            <h3 style="margin: 0 0 14px; font-family: var(--serif); font-size: 30px;">Any trial or paper identifier</h3>
+            <ul class="clean" style="font-size: 20px;">
+              <li><code>NCT ID</code>, <code>PMID</code>, <code>PMCID</code>, or <code>DOI</code></li>
+              <li>Auto-links trial &amp; publication via ClinicalTrials.gov v2 and Europe PMC</li>
+              <li>Optional local PDF upload (up to 20 MB) parsed with <code>pypdfium2</code> + <code>pdfplumber</code> tables</li>
+              <li>Fallback chain: PDF → Europe PMC OA XML → NCBI PMC manuscript → abstract-only (suppresses <code>MISSING_*</code>)</li>
+            </ul>
+          </div>
+          <div style="border-top: 1px solid var(--line); padding-top: 18px; margin-top: 16px;">
+            <p class="card-label" style="margin-bottom: 8px;">Registry drift flags</p>
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+              <span class="badge badge-warn">REGISTERED_AFTER_COMPLETION</span>
+              <span class="badge badge-warn">REGISTRY_UPDATED_AFTER_PUBLICATION</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card card-ok" style="display: flex; flex-direction: column; justify-content: space-between;">
+          <div>
+            <p class="card-label">2. Audited Output</p>
+            <h3 style="margin: 0 0 10px; font-family: var(--serif); font-size: 30px;">Structured verdict, evidence &amp; score trace</h3>
+            <p style="font-size: 19px; color: var(--ink-soft); margin: 0 0 16px; line-height: 1.45;">
+              Every audit returns an overall trial verdict, an outcome alignment table, verbatim quote cards anchored to normalized paper text, per-pair lexical + embedding score traces, and JSON / Markdown export.
+            </p>
+
+            <table class="mini-table">
+              <thead>
+                <tr>
+                  <th>Category</th>
+                  <th>Meaning</th>
+                  <th>Severity</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="badge badge-ok">MATCHED_EXACT</span></td>
+                  <td>Registered outcome reported with matching role, metric, and timepoint</td>
+                  <td>Consistent</td>
+                </tr>
+                <tr>
+                  <td><span class="badge badge-major">PRIMARY_DEMOTED</span> / <span class="badge badge-major">SECONDARY_PROMOTED</span></td>
+                  <td>Role swapped between primary and secondary tiers</td>
+                  <td>Major</td>
+                </tr>
+                <tr>
+                  <td><span class="badge badge-major">MISSING_PRIMARY</span> / <span class="badge badge-neutral">MISSING_SECONDARY</span></td>
+                  <td>Pre-registered outcome absent from published full text</td>
+                  <td>Major / Minor</td>
+                </tr>
+                <tr>
+                  <td><span class="badge badge-major">NEW_PRIMARY</span> / <span class="badge badge-neutral">NEW_SECONDARY</span></td>
+                  <td>Outcome reported in paper with no matching registry entry</td>
+                  <td>Major / Minor</td>
+                </tr>
+                <tr>
+                  <td><span class="badge badge-warn">TIMEPOINT_CHANGED</span> / <span class="badge badge-warn">METRIC_CHANGED</span></td>
+                  <td>Matched measure with shifted timeframe or metric class</td>
+                  <td>Discrepancy</td>
+                </tr>
+                <tr>
+                  <td><span class="badge badge-neutral">REPORTED_NON_ENDPOINT</span></td>
+                  <td>Safety / baseline / exploratory item separated from efficacy switches</td>
+                  <td>Informational</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p style="margin: 14px 0 0; font-size: 16px; color: var(--ink-muted);">
+            Neutral reporting only — TrialGuard documents structural discrepancies and never infers intent or alleges misconduct.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span><strong>TrialGuard</strong> · Input to audited outcome table</span>
+      <span class="slide-num">03 / 09</span>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 4: HOW IT WORKS ==================== -->
+  <section class="slide">
+    <div class="slide-accent-bar"></div>
+    <div class="slide-header">
+      <div>
+        <p class="kicker">System Architecture</p>
+        <h2 class="slide-title">How TrialGuard works end to end</h2>
+      </div>
+      <div class="header-meta">docs/architecture.svg</div>
+    </div>
+
+    <div class="slide-body">
+      <div class="arch-frame">
+        <img src="../architecture.svg" alt="TrialGuard architecture pipeline">
+      </div>
+
+      <div class="stage-grid">
+        <div class="stage-card">
+          <div class="stage-num">01 · registry.py</div>
+          <h4>Resolve</h4>
+          <p>Normalizes NCT / PMID / PMCID / DOI; excludes later citing trials registered &amp; started after publication.</p>
+        </div>
+        <div class="stage-card">
+          <div class="stage-num">02 · registry.py</div>
+          <h4>Registry fetch</h4>
+          <p>Pulls CT.gov v2 primary &amp; secondary outcomes, time frames, and registration drift flags.</p>
+        </div>
+        <div class="stage-card">
+          <div class="stage-num">03 · paper.py</div>
+          <h4>Paper text</h4>
+          <p>PDF (<code>pypdfium2</code> + <code>pdfplumber</code>), Europe PMC OA XML, NCBI PMC, or abstract-only.</p>
+        </div>
+        <div class="stage-card is-llm">
+          <div class="stage-num" style="color: var(--warn);">04 · extract.py</div>
+          <h4>Blind LLM</h4>
+          <p>Zero registry tokens. Strict JSON schema, quote alignment (≥92), 3-sample consensus.</p>
+        </div>
+        <div class="stage-card">
+          <div class="stage-num">05 · canon.py</div>
+          <h4>Canonicalize</h4>
+          <p>Splits multi-timepoints, expands synonyms &amp; inline acronyms, classifies metrics, sets conflict vetoes.</p>
+        </div>
+        <div class="stage-card is-det">
+          <div class="stage-num" style="color: var(--ok);">06 · verdict.py</div>
+          <h4>Match + Verdict</h4>
+          <p>Pooled Hungarian assignment over token F1 + <code>bge-small</code> embeddings. Pure-Python verdict.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span><strong>TrialGuard</strong> · Six-stage pipeline with strict blind boundary</span>
+      <span class="slide-num">04 / 09</span>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 5: KEY DESIGN CHOICE ==================== -->
+  <section class="slide">
+    <div class="slide-accent-bar"></div>
+    <div class="slide-header">
+      <div>
+        <p class="kicker">Key Design Choice</p>
+        <h2 class="slide-title">The LLM only extracts. Python decides.</h2>
+      </div>
+      <div class="header-meta">Blind Boundary · Deterministic Engine</div>
+    </div>
+
+    <div class="slide-body">
+      <div class="grid-2" style="flex: 1; align-items: stretch;">
+        <div class="card card-warn" style="display: flex; flex-direction: column; justify-content: space-between;">
+          <div>
+            <span class="badge badge-warn">ONLY LLM STEP · extract.py · textnorm.py · consensus.py</span>
+            <h3 class="pillar-title">Blind Extraction with Grounded Quotes</h3>
+            <ul class="clean" style="font-size: 21px;">
+              <li><strong>Zero registry leakage:</strong> the prompt contains only paper text — never a single token from ClinicalTrials.gov. The LLM cannot rationalize away a missing or switched outcome.</li>
+              <li><strong>Strict structured schema:</strong> extracts <code>measure</code>, <code>metric</code>, <code>timepoint_raw</code>, <code>reported_role</code>, <code>kind</code>, <code>quote</code>, and <code>section</code>.</li>
+              <li><strong>Verbatim quote alignment:</strong> every returned quote is aligned deterministically against normalized paper text via <code>rapidfuzz</code> (score ≥ 92).</li>
+              <li><strong>3-sample consensus:</strong> runs 3 independent extraction samples and combines them via deterministic strict-majority consensus.</li>
+            </ul>
+          </div>
+          <div class="formula-box" style="border-left-color: var(--warn);">
+            Prompt(paper_only) → 3× JSON samples → rapidfuzz align (≥ 92) → strict majority
+          </div>
+        </div>
+
+        <div class="card card-ok" style="display: flex; flex-direction: column; justify-content: space-between;">
+          <div>
+            <span class="badge badge-ok">PURE PYTHON · canon.py · embed.py · verdict.py</span>
+            <h3 class="pillar-title">Deterministic Verdict Engine</h3>
+            <ul class="clean" style="font-size: 21px;">
+              <li><strong>Clinical canonicalization:</strong> curated synonym &amp; acronym maps, inline <code>Full Name (ACR)</code> expansion, timepoints parsed into days, metric classes, and composite endpoint rules.</li>
+              <li><strong>Hard clinical conflict vetoes:</strong> blocks known false matches outright (e.g., overall vs progression-free survival, systolic vs diastolic BP, all-cause vs cardiovascular mortality).</li>
+              <li><strong>Global pooled assignment:</strong> solves <code>scipy.optimize.linear_sum_assignment</code> across all registered × reported outcomes jointly to catch promotions and demotions.</li>
+              <li><strong>Byte-identical verdicts:</strong> given the same extraction inputs, verdicts are 100% deterministic with zero LLM or network calls.</li>
+            </ul>
+          </div>
+          <div class="formula-box">
+            score = 0.45 × lexical_f1 + 0.55 × cosine(BAAI/bge-small-en-v1.5) &nbsp;[threshold ≥ 0.58]
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span><strong>TrialGuard</strong> · Separating reading from judging</span>
+      <span class="slide-num">05 / 09</span>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 6: DEMO FLOW ==================== -->
+  <section class="slide">
+    <div class="slide-accent-bar"></div>
+    <div class="slide-header">
+      <div>
+        <p class="kicker">Demonstrated Functionality</p>
+        <h2 class="slide-title">One container: Web UI, REST API, and MCP server</h2>
+      </div>
+      <div class="header-meta">trialguard/app.py</div>
+    </div>
+
+    <div class="slide-body">
+      <div class="grid-3" style="flex: 1; align-items: stretch;">
+        <div class="card card-accent demo-card">
+          <div>
+            <span class="badge badge-accent">01 · WEB UI</span>
+            <h3>Interactive Audit Workbench</h3>
+            <p>
+              Enter an NCT ID, PMID, PMCID, or DOI (with optional PDF up to 20 MB), or launch one of the built-in demo trials: cached trial, live open-access trial, or downloadable sample PDF.
+            </p>
+            <ul class="clean" style="font-size: 18px; margin-top: 18px;">
+              <li>Overall verdict ribbon &amp; drift flags</li>
+              <li>Expandable alignment table with verbatim quote cards</li>
+              <li>Per-pair lexical &amp; embedding score trace</li>
+              <li>One-click JSON &amp; Markdown export</li>
+            </ul>
+          </div>
+          <pre><span class="cm"># Live Web UI</span>
+<span class="str">https://trialguard-8a9u.onrender.com</span>
+
+<span class="cm"># Health &amp; deployed commit</span>
+<span class="kw">GET</span> /health</pre>
+        </div>
+
+        <div class="card card-accent demo-card">
+          <div>
+            <span class="badge badge-accent">02 · REST API</span>
+            <h3>Scriptable HTTP Endpoint</h3>
+            <p>
+              <code>POST /api/audit</code> accepts <code>multipart/form-data</code> with required <code>identifier</code> and optional <code>pdf</code>, protected by per-IP rate limiting and a daily USD spend cap.
+            </p>
+            <ul class="clean" style="font-size: 18px; margin-top: 18px;">
+              <li>Same structured JSON contract as the UI</li>
+              <li>Works for OA trials or local paywalled PDFs</li>
+              <li>Returns token usage &amp; USD cost per audit</li>
+            </ul>
+          </div>
+          <pre><span class="cm"># Audit by identifier (+ optional PDF)</span>
+<span class="kw">curl</span> -X POST \
+  https://trialguard-8a9u.onrender.com/api/audit \
+  -F <span class="str">"identifier=NCT03876145"</span> \
+  -F <span class="str">"pdf=@paper.pdf"</span></pre>
+        </div>
+
+        <div class="card card-ok demo-card">
+          <div>
+            <span class="badge badge-ok">03 · MCP SERVER</span>
+            <h3>Callable by AI Agents</h3>
+            <p>
+              Streamable HTTP MCP server mounted at <code>/mcp</code> exposing <code>audit_trial(identifier)</code>, ready for Claude Code and other MCP-compatible agents.
+            </p>
+            <ul class="clean" style="font-size: 18px; margin-top: 18px;">
+              <li>Drop-in tool for literature &amp; evidence-review agents</li>
+              <li>Returns grounded outcomes &amp; deterministic verdicts</li>
+            </ul>
+          </div>
+          <pre><span class="cm"># Register in Claude Code</span>
+<span class="kw">claude</span> mcp add --transport http \
+  trialguard \
+  <span class="str">https://trialguard-8a9u.onrender.com/mcp</span>
+
+<span class="cm"># Tool exposed: audit_trial(identifier)</span></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span><strong>TrialGuard</strong> · Web UI, REST, and MCP from a single FastAPI service</span>
+      <span class="slide-num">06 / 09</span>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 7: BENCHMARK ==================== -->
+  <section class="slide">
+    <div class="slide-accent-bar"></div>
+    <div class="slide-header">
+      <div>
+        <p class="kicker">Evaluation</p>
+        <h2 class="slide-title">Benchmark against COMPare gold labels</h2>
+      </div>
+      <div class="header-meta">bench/split.sha256 · run_benchmark.py</div>
+    </div>
+
+    <div class="slide-body">
+      <div class="bench-grid">
+        <div class="card card-accent" style="display: flex; flex-direction: column; justify-content: space-between;">
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px;">
+              <p class="card-label" style="margin: 0;">Dev set, used for tuning</p>
+              <span class="badge badge-accent">N = 6 trials · 31 decisions · 5 runs</span>
+            </div>
+
+            <table class="bench-table">
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th class="num">TrialGuard</th>
+                  <th class="num">LLM-only baseline</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Outcome macro-F1 <span class="muted" style="font-size: 15px;">(higher ↑)</span></td>
+                  <td class="num val-win">0.446</td>
+                  <td class="num">0.385</td>
+                </tr>
+                <tr>
+                  <td>Novel-count MAE <span class="muted" style="font-size: 15px;">(lower ↓)</span></td>
+                  <td class="num val-win">5.17</td>
+                  <td class="num">6.67</td>
+                </tr>
+                <tr>
+                  <td>Outcome-decision stability <span class="muted" style="font-size: 15px;">(higher ↑)</span></td>
+                  <td class="num">0.785</td>
+                  <td class="num">0.882</td>
+                </tr>
+                <tr>
+                  <td>Trial stability</td>
+                  <td class="num val-win">1.00</td>
+                  <td class="num">1.00</td>
+                </tr>
+                <tr>
+                  <td>Quote alignment</td>
+                  <td class="num val-win">0.99</td>
+                  <td class="num muted">n/a</td>
+                </tr>
+                <tr>
+                  <td>USD / paper / run</td>
+                  <td class="num">0.0047</td>
+                  <td class="num">0.00042</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="bench-note">
+            <strong>Reproducibility &amp; protocol:</strong> Gold labels from COMPare public sheets; journal-stratified split locked by <code>bench/split.sha256</code>. 3 dev trials have OA full text (run from a fresh clone); 3 trials (<code>NCT01372748</code>, <code>NCT01623180</code>, <code>NCT02201940</code>) require local PDFs in <code>data/papers/&lt;NCT&gt;.pdf</code>. No CIs reported (small N).
+          </div>
+        </div>
+
+        <div id="holdout" class="card">
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px;">
+              <p class="card-label" style="margin: 0; color: var(--accent);">Holdout set</p>
+              <span class="badge badge-warn">LOCKED</span>
+            </div>
+            <p style="margin: 0 0 18px; font-size: 20px; font-weight: 600; color: var(--ink);">
+              TBD — run once after feature freeze
+            </p>
+
+            <table class="bench-table" style="font-size: 19px;">
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th class="num">TrialGuard</th>
+                  <th class="num">Baseline</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Outcome macro-F1</td>
+                  <td class="num val-tbd">TBD</td>
+                  <td class="num val-tbd">TBD</td>
+                </tr>
+                <tr>
+                  <td>Novel-count MAE</td>
+                  <td class="num val-tbd">TBD</td>
+                  <td class="num val-tbd">TBD</td>
+                </tr>
+                <tr>
+                  <td>Decision stability</td>
+                  <td class="num val-tbd">TBD</td>
+                  <td class="num val-tbd">TBD</td>
+                </tr>
+                <tr>
+                  <td>Trial stability</td>
+                  <td class="num val-tbd">TBD</td>
+                  <td class="num val-tbd">TBD</td>
+                </tr>
+                <tr>
+                  <td>Quote alignment</td>
+                  <td class="num val-tbd">TBD</td>
+                  <td class="num val-tbd">TBD</td>
+                </tr>
+                <tr>
+                  <td>USD / paper / run</td>
+                  <td class="num val-tbd">TBD</td>
+                  <td class="num val-tbd">TBD</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="bench-note">
+            Guarded by a lock file in <code>run_benchmark.py</code> so the holdout split is evaluated <strong>exactly once</strong> after feature freeze.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span><strong>TrialGuard</strong> · COMPare gold benchmark (dev set + locked holdout)</span>
+      <span class="slide-num">07 / 09</span>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 8: LIMITATIONS ==================== -->
+  <section class="slide">
+    <div class="slide-accent-bar"></div>
+    <div class="slide-header">
+      <div>
+        <p class="kicker">Honest Scope &amp; Constraints</p>
+        <h2 class="slide-title">Limitations and engineering safeguards</h2>
+      </div>
+      <div class="header-meta">README.md § Limitations</div>
+    </div>
+
+    <div class="slide-body">
+      <div class="limit-grid">
+        <div class="card card-major limit-card">
+          <p class="card-label">01 · Evaluation Sample Size</p>
+          <h3>Small benchmark N</h3>
+          <p>
+            Dev results cover 6 full-text trials (31 outcome decisions, 5 runs), so no confidence intervals are reported. Larger open-access and holdout evaluations remain essential for tighter estimates.
+          </p>
+        </div>
+
+        <div class="card card-warn limit-card">
+          <p class="card-label">02 · Full-Text Access</p>
+          <h3>Paywalled papers excluded</h3>
+          <p>
+            Without open-access full text or a user-supplied PDF, TrialGuard falls back to abstract-only mode and suppresses <code>MISSING_*</code> verdicts. Paywalled papers without full text are excluded from full-text benchmarks.
+          </p>
+        </div>
+
+        <div class="card card-warn limit-card">
+          <p class="card-label">03 · Upstream Variance</p>
+          <h3>LLM non-determinism</h3>
+          <p>
+            While the verdict engine is byte-identical given its extraction inputs, end-to-end recall and decision stability still depend on the extraction LLM — mitigated with 3-sample majority consensus and verbatim quote alignment.
+          </p>
+        </div>
+
+        <div class="card card-accent limit-card">
+          <p class="card-label">04 · Registry &amp; Licensing Boundaries</p>
+          <h3>ClinicalTrials.gov v2 only · MIT clean</h3>
+          <p>
+            Other registries (ISRCTN, EudraCT, ANZCTR) and CT.gov internal version-history diffs are not publicly supported; TrialGuard flags post-publication registry updates instead. CI enforces an AGPL/GPL license gate (no PyMuPDF).
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span><strong>TrialGuard</strong> · Neutral structural reporting — never infers intent or misconduct</span>
+      <span class="slide-num">08 / 09</span>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 9: CLOSING ==================== -->
+  <section class="slide">
+    <div class="slide-accent-bar"></div>
+    <div class="closing-body">
+      <div class="title-kicker" style="margin-bottom: 24px;">Agent Stack 48 · Track 01 · Specialized AI Agents</div>
+      <h1 class="closing-h1">TrialGuard</h1>
+      <p class="closing-sub">
+        Deterministic clinical-trial outcome-switching audits over Web UI, REST, and MCP.
+      </p>
+
+      <div class="closing-cards">
+        <div class="card card-accent">
+          <p class="card-label">Source Code</p>
+          <div class="closing-card-val">github.com/Versa03/trialguard</div>
+          <p class="closing-card-desc">Full pipeline, COMPare benchmark harness, offline test suite, and reproducible slide build.</p>
+        </div>
+
+        <div class="card card-ok">
+          <p class="card-label">Live Deployment &amp; MCP</p>
+          <div class="closing-card-val">https://trialguard-8a9u.onrender.com</div>
+          <p class="closing-card-desc">Interactive Web UI, <code>POST /api/audit</code>, <code>GET /health</code>, and streamable HTTP MCP at <code>/mcp</code>.</p>
+        </div>
+
+        <div class="card">
+          <p class="card-label">Open-Source License</p>
+          <div class="closing-card-val">MIT License</div>
+          <p class="closing-card-desc">Permissive dependency tree verified in CI against AGPL/GPL packages (no PyMuPDF).</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span><strong>TrialGuard</strong> · Gold labels: COMPare (doi:10.1186/s13063-019-3173-2) · Prior art: RegCheck (doi:10.64898/2026.07.30.26358885)</span>
+      <span class="slide-num">09 / 09</span>
+    </div>
+  </section>
+
+</body>
+</html>

@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1920">
+  <title>TrialGuard — Cover</title>
+  <style>
+    :root {
+      --ink: #1c2430;
+      --ink-soft: #4a5568;
+      --ink-muted: #64748b;
+      --paper: #faf9f6;
+      --card: #ffffff;
+      --line: #e3e0d8;
+      --line-strong: #cfc9bc;
+      --accent: #0e5f8a;
+      --accent-ink: #0a4a6e;
+      --accent-soft: #e8f3f8;
+      --major: #a3271f;
+      --major-soft: #f7e8e6;
+      --ok: #2f6b3a;
+      --ok-soft: #e9f1e9;
+      --warn: #8a5a00;
+      --warn-soft: #faf3e0;
+      --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .canvas {
+      width: 1920px;
+      height: 1080px;
+      position: relative;
+      display: grid;
+      grid-template-columns: 0.96fr 1.04fr;
+      gap: 64px;
+      align-items: center;
+      padding: 88px 104px;
+      background:
+        radial-gradient(circle at 86% 18%, rgba(14, 95, 138, 0.08), transparent 46%),
+        radial-gradient(circle at 12% 88%, rgba(47, 107, 58, 0.06), transparent 42%),
+        var(--paper);
+    }
+
+    .top-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 10px;
+      background: linear-gradient(90deg, var(--accent) 0%, var(--accent) 62%, var(--ok) 62%, var(--ok) 84%, var(--major) 84%, var(--major) 100%);
+    }
+
+    /* Subtle editorial grid lines in background */
+    .bg-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, rgba(28, 36, 48, 0.028) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(28, 36, 48, 0.028) 1px, transparent 1px);
+      background-size: 64px 64px;
+      pointer-events: none;
+    }
+
+    .left {
+      position: relative;
+      z-index: 1;
+    }
+
+    .kicker {
+      display: inline-block;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid #c6e0ed;
+      padding: 9px 18px;
+      border-radius: 999px;
+      margin-bottom: 30px;
+    }
+
+    h1 {
+      margin: 0 0 26px;
+      font-family: var(--serif);
+      font-size: 120px;
+      font-weight: 600;
+      line-height: 0.98;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+    }
+
+    .tagline {
+      margin: 0 0 24px;
+      font-size: 34px;
+      line-height: 1.36;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .sub {
+      margin: 0 0 42px;
+      font-size: 24px;
+      line-height: 1.48;
+      color: var(--ink-soft);
+    }
+
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .pill {
+      font-family: var(--mono);
+      font-size: 17px;
+      font-weight: 600;
+      padding: 11px 18px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1.5px solid var(--line-strong);
+      color: var(--ink);
+    }
+
+    .pill.det {
+      background: var(--ok-soft);
+      border-color: #7eb087;
+      color: var(--ok);
+    }
+
+    .pill.llm {
+      background: var(--warn-soft);
+      border-color: #d9a036;
+      color: var(--warn);
+    }
+
+    /* ---------- Right: Registry vs Paper Comparison Visual ---------- */
+    .visual {
+      position: relative;
+      z-index: 1;
+      background: var(--card);
+      border: 1.5px solid var(--line-strong);
+      border-radius: 22px;
+      padding: 36px 38px 34px;
+      box-shadow: 0 24px 64px rgba(28, 36, 48, 0.09);
+    }
+
+    .visual-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 20px;
+      margin-bottom: 24px;
+      border-bottom: 1.5px solid var(--line);
+    }
+
+    .visual-title {
+      font-family: var(--serif);
+      font-size: 26px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .visual-tag {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+
+    .col-headers {
+      display: grid;
+      grid-template-columns: 1fr 190px 1fr;
+      gap: 16px;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+
+    .col-head {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+    }
+
+    .col-head.center { text-align: center; }
+
+    .rows {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .cmp-row {
+      display: grid;
+      grid-template-columns: 1fr 190px 1fr;
+      gap: 16px;
+      align-items: center;
+    }
+
+    .node {
+      background: var(--paper);
+      border: 1.5px solid var(--line);
+      border-radius: 12px;
+      padding: 15px 18px;
+      min-height: 82px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .node.empty {
+      background: transparent;
+      border-style: dashed;
+      border-color: var(--line-strong);
+      color: var(--ink-muted);
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 15px;
+    }
+
+    .node.is-major {
+      border-left: 4px solid var(--major);
+    }
+
+    .node.is-ok {
+      border-left: 4px solid var(--ok);
+    }
+
+    .node.is-warn {
+      border-left: 4px solid var(--warn);
+    }
+
+    .node-role {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+
+    .node-name {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+
+    .node-meta {
+      font-family: var(--mono);
+      font-size: 14px;
+      color: var(--ink-soft);
+      margin-top: 3px;
+    }
+
+    .bridge {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .bridge-line {
+      width: 100%;
+      height: 2px;
+      background: var(--line-strong);
+      position: relative;
+    }
+
+    .bridge-line.ok { background: var(--ok); }
+    .bridge-line.major { background: var(--major); }
+    .bridge-line.warn { background: var(--warn); }
+
+    .verdict-pill {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 5px 10px;
+      border-radius: 7px;
+      white-space: nowrap;
+      text-align: center;
+    }
+
+    .verdict-pill.ok { background: var(--ok-soft); color: var(--ok); }
+    .verdict-pill.major { background: var(--major-soft); color: var(--major); }
+    .verdict-pill.warn { background: var(--warn-soft); color: var(--warn); }
+    .verdict-pill.neutral { background: var(--paper); color: var(--ink-soft); border: 1px solid var(--line-strong); }
+
+    .visual-foot {
+      margin-top: 22px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .footer-strip {
+      position: absolute;
+      bottom: 34px;
+      left: 104px;
+      right: 104px;
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 17px;
+      color: var(--ink-muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <div class="top-bar"></div>
+    <div class="bg-grid"></div>
+
+    <div class="left">
+      <div class="kicker">Agent Stack 48 · Track 01</div>
+      <h1>TrialGuard</h1>
+      <p class="tagline">Deterministic clinical-trial outcome-switching audits over Web UI, REST, and MCP.</p>
+      <p class="sub">The LLM reads the paper blind with verbatim quotes. Pure Python matches and decides every discrepancy.</p>
+      <div class="pills">
+        <span class="pill llm">Blind LLM Extraction</span>
+        <span class="pill det">Pure-Python Verdict</span>
+        <span class="pill">Web UI · REST · MCP</span>
+      </div>
+    </div>
+
+    <div class="visual" aria-label="Schematic comparison of registered outcomes versus reported outcomes">
+      <div class="visual-head">
+        <div class="visual-title">Outcome Alignment Audit</div>
+        <div class="visual-tag">Deterministic Engine</div>
+      </div>
+
+      <div class="col-headers">
+        <div class="col-head">Registry (CT.gov)</div>
+        <div class="col-head center">Verdict</div>
+        <div class="col-head">Published Paper</div>
+      </div>
+
+      <div class="rows">
+        <div class="cmp-row">
+          <div class="node is-ok">
+            <div class="node-role">Primary</div>
+            <div class="node-name">Endpoint A</div>
+            <div class="node-meta">time-to-event · 12 mo</div>
+          </div>
+          <div class="bridge">
+            <span class="verdict-pill ok">MATCHED_EXACT</span>
+            <div class="bridge-line ok"></div>
+          </div>
+          <div class="node is-ok">
+            <div class="node-role">Primary</div>
+            <div class="node-name">Endpoint A</div>
+            <div class="node-meta">quote aligned · 12 mo</div>
+          </div>
+        </div>
+
+        <div class="cmp-row">
+          <div class="node is-major">
+            <div class="node-role">Primary</div>
+            <div class="node-name">Endpoint B</div>
+            <div class="node-meta">continuous · 24 wk</div>
+          </div>
+          <div class="bridge">
+            <span class="verdict-pill major">PRIMARY_DEMOTED</span>
+            <div class="bridge-line major"></div>
+          </div>
+          <div class="node is-major">
+            <div class="node-role">Secondary</div>
+            <div class="node-name">Endpoint B</div>
+            <div class="node-meta">quote aligned · 24 wk</div>
+          </div>
+        </div>
+
+        <div class="cmp-row">
+          <div class="node is-warn">
+            <div class="node-role">Secondary</div>
+            <div class="node-name">Endpoint C</div>
+            <div class="node-meta">binary · 12 mo</div>
+          </div>
+          <div class="bridge">
+            <span class="verdict-pill warn">TIMEPOINT_CHANGED</span>
+            <div class="bridge-line warn"></div>
+          </div>
+          <div class="node is-warn">
+            <div class="node-role">Secondary</div>
+            <div class="node-name">Endpoint C</div>
+            <div class="node-meta">quote aligned · 6 mo</div>
+          </div>
+        </div>
+
+        <div class="cmp-row">
+          <div class="node is-major">
+            <div class="node-role">Primary</div>
+            <div class="node-name">Endpoint D</div>
+            <div class="node-meta">binary · 12 mo</div>
+          </div>
+          <div class="bridge">
+            <span class="verdict-pill major">MISSING_PRIMARY</span>
+            <div class="bridge-line major"></div>
+          </div>
+          <div class="node empty">— not reported —</div>
+        </div>
+
+        <div class="cmp-row">
+          <div class="node empty">— not registered —</div>
+          <div class="bridge">
+            <span class="verdict-pill neutral">NEW_SECONDARY</span>
+            <div class="bridge-line"></div>
+          </div>
+          <div class="node">
+            <div class="node-role">Secondary</div>
+            <div class="node-name">Endpoint E</div>
+            <div class="node-meta">quote aligned · 24 wk</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="visual-foot">
+        <span>Illustrative schematic</span>
+        <span>0.45 lexical F1 + 0.55 cosine · Hungarian</span>
+      </div>
+    </div>
+
+    <div class="footer-strip">
+      <span>github.com/Versa03/trialguard</span>
+      <span>https://trialguard-8a9u.onrender.com · MIT</span>
+    </div>
+  </div>
+</body>
+</html>
