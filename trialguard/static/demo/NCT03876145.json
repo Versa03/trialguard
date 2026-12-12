@@ -65,114 +65,11 @@
  "reported": [
   {
    "outcome": {
-    "measure": "live birth rate",
-    "metric": "rate",
-    "timepoint_raw": null,
-    "reported_role": "primary",
-    "quote": "The primary outcome was LBR.",
-    "section": "methods"
-   },
-   "quote_score": 100.0,
-   "quote_start": 11120,
-   "quote_end": 11148
-  },
-  {
-   "outcome": {
-    "measure": "quality of retrieved oocytes",
-    "metric": "count",
-    "timepoint_raw": null,
-    "reported_role": "secondary",
-    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
-    "section": "methods"
-   },
-   "quote_score": 100.0,
-   "quote_start": 11149,
-   "quote_end": 11308
-  },
-  {
-   "outcome": {
-    "measure": "quality of obtained embryos",
-    "metric": "count",
-    "timepoint_raw": null,
-    "reported_role": "secondary",
-    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
-    "section": "methods"
-   },
-   "quote_score": 100.0,
-   "quote_start": 11149,
-   "quote_end": 11308
-  },
-  {
-   "outcome": {
-    "measure": "fertilization rate",
-    "metric": "rate",
-    "timepoint_raw": null,
-    "reported_role": "secondary",
-    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
-    "section": "methods"
-   },
-   "quote_score": 100.0,
-   "quote_start": 11149,
-   "quote_end": 11308
-  },
-  {
-   "outcome": {
-    "measure": "implantation rate",
-    "metric": "rate",
-    "timepoint_raw": null,
-    "reported_role": "secondary",
-    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
-    "section": "methods"
-   },
-   "quote_score": 100.0,
-   "quote_start": 11149,
-   "quote_end": 11308
-  },
-  {
-   "outcome": {
-    "measure": "clinical pregnancy rate",
-    "metric": "rate",
-    "timepoint_raw": null,
-    "reported_role": "secondary",
-    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
-    "section": "methods"
-   },
-   "quote_score": 100.0,
-   "quote_start": 11149,
-   "quote_end": 11308
-  },
-  {
-   "outcome": {
-    "measure": "miscarriage rate",
-    "metric": "rate",
-    "timepoint_raw": null,
-    "reported_role": "secondary",
-    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
-    "section": "methods"
-   },
-   "quote_score": 100.0,
-   "quote_start": 11149,
-   "quote_end": 11308
-  },
-  {
-   "outcome": {
-    "measure": "OHSS rate",
-    "metric": "rate",
-    "timepoint_raw": null,
-    "reported_role": "secondary",
-    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
-    "section": "methods"
-   },
-   "quote_score": 100.0,
-   "quote_start": 11149,
-   "quote_end": 11308
-  },
-  {
-   "outcome": {
-    "measure": "stimulation duration",
+    "measure": "number of obtained embryos",
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
+    "kind": "endpoint",
     "quote": "there were significant differences among groups regarding stimulation duration (p < 0.0001), number of retrieved oocytes (p < 0.0001), number of obtained embryos (p < 0.0001)",
     "section": "abstract"
    },
@@ -186,6 +83,7 @@
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
+    "kind": "endpoint",
     "quote": "there were significant differences among groups regarding stimulation duration (p < 0.0001), number of retrieved oocytes (p < 0.0001), number of obtained embryos (p < 0.0001)",
     "section": "abstract"
    },
@@ -195,16 +93,17 @@
   },
   {
    "outcome": {
-    "measure": "number of obtained embryos",
+    "measure": "stimulation duration",
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
-    "quote": "there were significant differences among groups regarding stimulation duration (p < 0.0001), number of retrieved oocytes (p < 0.0001), number of obtained embryos (p < 0.0001)",
+    "kind": "endpoint",
+    "quote": "there were significant differences among groups regarding stimulation duration (p < 0.0001)",
     "section": "abstract"
    },
    "quote_score": 100.0,
    "quote_start": 756,
-   "quote_end": 930
+   "quote_end": 847
   },
   {
    "outcome": {
@@ -212,6 +111,7 @@
     "metric": "rate",
     "timepoint_raw": null,
     "reported_role": "unspecified",
+    "kind": "endpoint",
     "quote": "There were also significant differences among these four groups in terms of clinical pregnancy rate (/ET and /cycles) (p < 0.0001, p = 0.021, respectively) and live birth rate/cycles (p < 0.0001).",
     "section": "abstract"
    },
@@ -225,6 +125,7 @@
     "metric": "rate",
     "timepoint_raw": null,
     "reported_role": "unspecified",
+    "kind": "endpoint",
     "quote": "There were also significant differences among these four groups in terms of clinical pregnancy rate (/ET and /cycles) (p < 0.0001, p = 0.021, respectively) and live birth rate/cycles (p < 0.0001).",
     "section": "abstract"
    },
@@ -234,10 +135,25 @@
   },
   {
    "outcome": {
+    "measure": "clinical pregnancy rate/ET",
+    "metric": "rate",
+    "timepoint_raw": null,
+    "reported_role": "unspecified",
+    "kind": "endpoint",
+    "quote": "clinical pregnancy rate (/ET and /cycles) (p < 0.0001, p = 0.021, respectively)",
+    "section": "abstract"
+   },
+   "quote_score": 100.0,
+   "quote_start": 1152,
+   "quote_end": 1231
+  },
+  {
+   "outcome": {
     "measure": "freeze all embryos due to prevention of ovarian hyper stimulation syndrome (OHSS)",
     "metric": "count",
     "timepoint_raw": null,
     "reported_role": "unspecified",
+    "kind": "endpoint",
     "quote": "Also cases of freeze all embryos due to prevention of ovarian hyper stimulation syndrome (OHSS) (p = 0.004).",
     "section": "abstract"
    },
@@ -247,16 +163,129 @@
   },
   {
    "outcome": {
+    "measure": "live birth rate",
+    "metric": "rate",
+    "timepoint_raw": null,
+    "reported_role": "primary",
+    "kind": "endpoint",
+    "quote": "The primary outcome was LBR.",
+    "section": "methods"
+   },
+   "quote_score": 100.0,
+   "quote_start": 11120,
+   "quote_end": 11148
+  },
+  {
+   "outcome": {
+    "measure": "clinical pregnancy rate",
+    "metric": "rate",
+    "timepoint_raw": null,
+    "reported_role": "secondary",
+    "kind": "endpoint",
+    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
+    "section": "methods"
+   },
+   "quote_score": 100.0,
+   "quote_start": 11149,
+   "quote_end": 11308
+  },
+  {
+   "outcome": {
+    "measure": "fertilization rate",
+    "metric": "rate",
+    "timepoint_raw": null,
+    "reported_role": "secondary",
+    "kind": "endpoint",
+    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
+    "section": "methods"
+   },
+   "quote_score": 100.0,
+   "quote_start": 11149,
+   "quote_end": 11308
+  },
+  {
+   "outcome": {
+    "measure": "implantation rate",
+    "metric": "rate",
+    "timepoint_raw": null,
+    "reported_role": "secondary",
+    "kind": "endpoint",
+    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
+    "section": "methods"
+   },
+   "quote_score": 100.0,
+   "quote_start": 11149,
+   "quote_end": 11308
+  },
+  {
+   "outcome": {
+    "measure": "miscarriage rate",
+    "metric": "rate",
+    "timepoint_raw": null,
+    "reported_role": "secondary",
+    "kind": "endpoint",
+    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
+    "section": "methods"
+   },
+   "quote_score": 100.0,
+   "quote_start": 11149,
+   "quote_end": 11308
+  },
+  {
+   "outcome": {
+    "measure": "OHSS rate",
+    "metric": "rate",
+    "timepoint_raw": null,
+    "reported_role": "secondary",
+    "kind": "endpoint",
+    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
+    "section": "methods"
+   },
+   "quote_score": 100.0,
+   "quote_start": 11149,
+   "quote_end": 11308
+  },
+  {
+   "outcome": {
+    "measure": "quality of obtained embryos",
+    "metric": "count",
+    "timepoint_raw": null,
+    "reported_role": "secondary",
+    "kind": "endpoint",
+    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
+    "section": "methods"
+   },
+   "quote_score": 100.0,
+   "quote_start": 11149,
+   "quote_end": 11308
+  },
+  {
+   "outcome": {
+    "measure": "quality of retrieved oocytes",
+    "metric": "count",
+    "timepoint_raw": null,
+    "reported_role": "secondary",
+    "kind": "endpoint",
+    "quote": "The secondary outcomes included quality of retrieved oocytes and obtained embryos, fertilization, implantation, clinical pregnancy, miscarriage and OHSS rates.",
+    "section": "methods"
+   },
+   "quote_score": 100.0,
+   "quote_start": 11149,
+   "quote_end": 11308
+  },
+  {
+   "outcome": {
     "measure": "prescribed dose of gonadotropin",
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
-    "quote": "The statistically higher dose of gonadotropin administered was observed in the Mild-HMG and Mild-FSH groups in comparison with groups of Minimal-FSH and Minimal-HMG (p < 0.0001)",
+    "kind": "endpoint",
+    "quote": "The statistically higher dose of gonadotropin administered was observed in the Mild-HMG and Mild-FSH groups in comparison with groups of Minimal-FSH and Minimal-HMG",
     "section": "results"
    },
    "quote_score": 100.0,
    "quote_start": 13384,
-   "quote_end": 13561
+   "quote_end": 13548
   },
   {
    "outcome": {
@@ -264,6 +293,7 @@
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
+    "kind": "endpoint",
     "quote": "There was a significant difference among the four groups regarding duration of OS (day) (p < 0.0001).",
     "section": "results"
    },
@@ -275,21 +305,23 @@
    "outcome": {
     "measure": "estradiol level on the day of triggering final oocyte maturation",
     "metric": "mean",
-    "timepoint_raw": null,
+    "timepoint_raw": "day of triggering final oocyte maturation",
     "reported_role": "unspecified",
-    "quote": "Significantly higher estradiol level on the day of triggering final oocyte maturation was detected in the Minimal-FSH group, while Mild-HMG group and Minimal-FSH group showed different status, (p = 0.01) (p = 0.019) respectively",
+    "kind": "endpoint",
+    "quote": "Significantly higher estradiol level on the day of triggering final oocyte maturation was detected in the Minimal-FSH group",
     "section": "results"
    },
    "quote_score": 100.0,
    "quote_start": 14024,
-   "quote_end": 14252
+   "quote_end": 14147
   },
   {
    "outcome": {
     "measure": "progesterone level on the day of triggering final oocyte maturation",
     "metric": "mean",
-    "timepoint_raw": null,
+    "timepoint_raw": "day of triggering final oocyte maturation",
     "reported_role": "unspecified",
+    "kind": "endpoint",
     "quote": "Significantly higher progesterone level on the day of triggering final oocyte maturation was in favor of Minimal-FSH group (p = 0.007)",
     "section": "results"
    },
@@ -299,16 +331,17 @@
   },
   {
    "outcome": {
-    "measure": "mean number of oocytes retrieved per patient",
+    "measure": "number of oocytes retrieved",
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
-    "quote": "the mean number of oocytes retrieved per patient was statistically higher in the Minimal-FSH group in comparison with Mild-HMG group (p < 0.0001) and Minimal-HMG group (p < 0.0001)",
+    "kind": "endpoint",
+    "quote": "the mean number of oocytes retrieved per patient was statistically higher in the Minimal-FSH group in comparison with Mild-HMG group",
     "section": "results"
    },
    "quote_score": 100.0,
    "quote_start": 14466,
-   "quote_end": 14646
+   "quote_end": 14598
   },
   {
    "outcome": {
@@ -316,6 +349,7 @@
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
+    "kind": "endpoint",
     "quote": "the mean number of MII oocytes was statistically significantly higher in the Minimal-FSH group in comparison with Mild-HMG group (p < 0.0001) and Minimal-HMG (p < 0.0001)",
     "section": "results"
    },
@@ -329,6 +363,7 @@
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
+    "kind": "endpoint",
     "quote": "There was a significant difference among these four groups in the mean number of 2PN (p = 0.006).",
     "section": "results"
    },
@@ -342,6 +377,7 @@
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
+    "kind": "endpoint",
     "quote": "There was a significant difference among these four groups for the mean number of embryos (p < 0.0001).",
     "section": "results"
    },
@@ -355,6 +391,7 @@
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
+    "kind": "endpoint",
     "quote": "also the mean number of frozen embryos was similar",
     "section": "results"
    },
@@ -364,10 +401,11 @@
   },
   {
    "outcome": {
-    "measure": "frequency of cases of freeze all embryos due to prevention of OHSS",
-    "metric": "count",
+    "measure": "freeze all embryos due to prevention of OHSS",
+    "metric": "proportion",
     "timepoint_raw": null,
     "reported_role": "unspecified",
+    "kind": "endpoint",
     "quote": "Frequency comparison of cases of freeze all embryos due to prevention of OHSS among four groups was significantly different (p = 0.004).",
     "section": "results"
    },
@@ -377,276 +415,31 @@
   },
   {
    "outcome": {
-    "measure": "clinical pregnancy rate (/embryo transfer and /cycles)",
-    "metric": "rate",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "There were also significant differences among these four groups in terms of clinical pregnancy rate (/embryo transfer and /cycles) (p < 0.0001/ p = 0.021, respectively) and live birth rate /cycles (p < 0.0001).",
-    "section": "results"
-   },
-   "quote_score": 100.0,
-   "quote_start": 15585,
-   "quote_end": 15795
-  },
-  {
-   "outcome": {
-    "measure": "live birth rate /cycles",
-    "metric": "rate",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "There were also significant differences among these four groups in terms of clinical pregnancy rate (/embryo transfer and /cycles) (p < 0.0001/ p = 0.021, respectively) and live birth rate /cycles (p < 0.0001).",
-    "section": "results"
-   },
-   "quote_score": 100.0,
-   "quote_start": 15585,
-   "quote_end": 15795
-  },
-  {
-   "outcome": {
-    "measure": "Age",
+    "measure": "number of GnRH-antagonist (ampoule)",
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
-    "quote": "Age (years) | 29.2 \u00b1 3.88 | 28.21 \u00b1 4.25 | 28.28 \u00b1 4.52 | 29.14 \u00b1 4.79 | 0.723",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 15948,
-   "quote_end": 16026
-  },
-  {
-   "outcome": {
-    "measure": "BMI",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "BMI (kg/m 2 ) | 26.77 \u00b1 3.01 | 26.12 \u00b1 3.17 | 26.17 \u00b1 3.41 | 25.82 \u00b1 3.38 | 0.726",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 16031,
-   "quote_end": 16112
-  },
-  {
-   "outcome": {
-    "measure": "Duration of infertility",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Duration of infertility (years) | 6.05 \u00b1 3.07 | 5.38 \u00b1 2.68 | 4.86 \u00b1 2.77 | 5.34 \u00b1 2.46 | 0.431",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 16117,
-   "quote_end": 16212
-  },
-  {
-   "outcome": {
-    "measure": "Causes of infertility",
-    "metric": "count",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Causes of infertility |  |  |  |  | 0/806",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 16217,
-   "quote_end": 16254
-  },
-  {
-   "outcome": {
-    "measure": "Type of infertility",
-    "metric": "count",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Type of infertility |  |  |  |  | 0.734",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 16383,
-   "quote_end": 16418
-  },
-  {
-   "outcome": {
-    "measure": "Menstruation",
-    "metric": "count",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Menstruation |  |  |  |  | 0.96",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 16543,
-   "quote_end": 16570
-  },
-  {
-   "outcome": {
-    "measure": "PCOS Phenotype",
-    "metric": "count",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "PCOS Phenotype * A C D |  |  |  |  | 0.129",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 16700,
-   "quote_end": 16738
-  },
-  {
-   "outcome": {
-    "measure": "FSH",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "FSH (IU/L) | 5.19 \u00b1 0.39 | 5.31 \u00b1 0.26 | 5.83 \u00b1 0.31 | 5.21 \u00b1 0.35 | 0.489",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 16923,
-   "quote_end": 16997
-  },
-  {
-   "outcome": {
-    "measure": "LH",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "LH (IU/L) | 6.55 \u00b1 0.61 | 6.61 \u00b1 0.69 | 7.35 \u00b1 0.63 | 6.93 \u00b1 0.66 | 0.375",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 17002,
-   "quote_end": 17075
-  },
-  {
-   "outcome": {
-    "measure": "Prolactin",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Prolactin (ng/mL) | 117.91 \u00b1 22.14 | 117.59 \u00b1 32.02 | 116.46 \u00b1 36.99 | 117.95 \u00b1 29.37 | 0.654",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 17080,
-   "quote_end": 17173
-  },
-  {
-   "outcome": {
-    "measure": "TSH",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "TSH (IU/mL) | 1.76 \u00b1 0.11 | 1.58 \u00b1 0.14 | 1.68 \u00b1 0.17 | 1.47 \u00b1 0.56 | 0.172",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 17178,
-   "quote_end": 17253
-  },
-  {
-   "outcome": {
-    "measure": "AMH",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "AMH (ng/mL) | 8.19 \u00b1 0.86 | 9.31 \u00b1 0.77 | 10.97 \u00b1 0.97 | 10.35 \u00b1 0.98 | 0.136",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 17258,
-   "quote_end": 17335
-  },
-  {
-   "outcome": {
-    "measure": "Number of GnRH-antagonist",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Number of GnRH-antagonist (ampoule) | 4.63 \u00b1 1.29 | 5.07 \u00b1 1.82 | 4.28 \u00b1 0.96 | 4.39 \u00b1 1.37 | 0.151",
+    "kind": "endpoint",
+    "quote": "Number of GnRH-antagonist (ampoule)",
     "section": "table"
    },
    "quote_score": 100.0,
    "quote_start": 17860,
-   "quote_end": 17959
+   "quote_end": 17895
   },
   {
    "outcome": {
-    "measure": "Endometrium thickness",
+    "measure": "endometrium thickness",
     "metric": "mean",
-    "timepoint_raw": null,
+    "timepoint_raw": "day of triggering final oocyte maturation",
     "reported_role": "unspecified",
-    "quote": "Endometrium thickness * (mm) | 9.26 \u00b1 1.55 | 10.27 \u00b1 1.38 | 9.77 \u00b1 1.62 | 9.63 \u00b1 1.73 | 0.119",
+    "kind": "endpoint",
+    "quote": "Endometrium thickness * (mm)",
     "section": "table"
    },
    "quote_score": 100.0,
    "quote_start": 18077,
-   "quote_end": 18170
-  },
-  {
-   "outcome": {
-    "measure": "Estradiol",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Estradiol * (pg/ml) | 3663 \u00b1 458.35 | 3100.48 \u00b1 282.12 | 4744.38 \u00b1 312.31 | 3145.32 \u00b1 458.43 | 0.007",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 18175,
-   "quote_end": 18275
-  },
-  {
-   "outcome": {
-    "measure": "Progesterone",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Progesterone * (ng/ml) | 1.24 \u00b1 0.24 | 1.02 \u00b1 0.23 | 2.33 \u00b1 0.42 | 1.11 \u00b1 0.20 | 0.007",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 18280,
-   "quote_end": 18366
-  },
-  {
-   "outcome": {
-    "measure": "Number of OOCYTEs Retrieved",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Number of OOCYTEs Retrieved | 21.2 \u00b1 12.3 | 14.23 \u00b1 6.94 | 26.28 \u00b1 12.83 | 11.48 \u00b1 9.04 | < 0.0001",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 18632,
-   "quote_end": 18730
-  },
-  {
-   "outcome": {
-    "measure": "Metaphase II",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Metaphase II | 18.27 \u00b1 12.17 | 11.88 \u00b1 6.30 | 23.76 \u00b1 12.54 | 10.69 \u00b1 9.37 | < 0.0001",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 18735,
-   "quote_end": 18820
-  },
-  {
-   "outcome": {
-    "measure": "Metaphase I",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Metaphase I | 0.93 \u00b1 0.34 | 0.69 \u00b1 0.22 | 0.63 \u00b1 0.23 | 0.42 \u00b1 0.13 | 0.505",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 18825,
-   "quote_end": 18900
+   "quote_end": 18105
   },
   {
    "outcome": {
@@ -654,181 +447,41 @@
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
-    "quote": "Germinal Vesicle (GV) | 0.73 \u00b1 0.2 | 0.88 \u00b1 0.24 | 1.31 \u00b1 0.3 | 0.69 \u00b1 0.25 | 0.312",
+    "kind": "endpoint",
+    "quote": "Germinal Vesicle (GV)",
     "section": "table"
    },
    "quote_score": 100.0,
    "quote_start": 18905,
-   "quote_end": 18988
+   "quote_end": 18926
   },
   {
    "outcome": {
-    "measure": "Degeneration",
+    "measure": "number of embryos transferred",
     "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
-    "quote": "Degeneration | 0.53 \u00b1 0.18 | 0.42 \u00b1 0.16 | 0.32 \u00b1 0.14 | 0.12 \u00b1 0.07 | 0.236",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 18993,
-   "quote_end": 19069
-  },
-  {
-   "outcome": {
-    "measure": "Number of 2PN",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Number of 2PN | 11.6 \u00b1 8.19 | 8.27 \u00b1 5.8 | 13.52 \u00b1 7.74 | 7.38 \u00b1 6.41 | 0.006",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 19074,
-   "quote_end": 19151
-  },
-  {
-   "outcome": {
-    "measure": "Number of Embryos Obtained",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Number of Embryos Obtained | 13.09 \u00b1 8.61 | 8.38 \u00b1 5.35 | 14.41 \u00b1 7.94 | 7.04 \u00b1 6.53 | < 0.0001",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 19156,
-   "quote_end": 19251
-  },
-  {
-   "outcome": {
-    "measure": "Excellent",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Excellent | 4.03 \u00b1 0.73 | 1.54 \u00b1 0.32 | 5.59 \u00b1 0.85 | 3.31 \u00b1 0.93 | 0.003",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 19256,
-   "quote_end": 19329
-  },
-  {
-   "outcome": {
-    "measure": "Good",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Good | 5.33 \u00b1 0.84 | 3.73 \u00b1 0.65 | 5.10 \u00b1 0.76 | 2.73 \u00b1 0.54 | 0.042",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 19334,
-   "quote_end": 19402
-  },
-  {
-   "outcome": {
-    "measure": "Fair",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Fair | 2.73 \u00b1 0.65 | 2.58 \u00b1 0.62 | 3.21 \u00b1 0.69 | 1.00 \u00b1 0.30 | 0.066",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 19407,
-   "quote_end": 19475
-  },
-  {
-   "outcome": {
-    "measure": "Poor",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Poor | 0.93 \u00b1 0.31 | 0.5 \u00b1 0.22 | 1.03 \u00b1 0.32 | 0.77 \u00b1 0.36 | 0.638",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 19480,
-   "quote_end": 19547
-  },
-  {
-   "outcome": {
-    "measure": "Number of Embryos Transfer",
-    "metric": "mean",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Number of Embryos Transfer | 1.85 \u00b1 0.15 | 1.70 \u00b1 0.17 | 2 \u00b1 0 | 1.90 \u00b1 0.09 | 0.802",
+    "kind": "endpoint",
+    "quote": "Number of Embryos Transfer",
     "section": "table"
    },
    "quote_score": 100.0,
    "quote_start": 19552,
-   "quote_end": 19636
+   "quote_end": 19578
   },
   {
    "outcome": {
-    "measure": "Number of Frozen Embryos",
-    "metric": "mean",
+    "measure": "Cycle cancelation rate due to inadequate ovarian response",
+    "metric": "rate",
     "timepoint_raw": null,
     "reported_role": "unspecified",
-    "quote": "Number of Frozen Embryos | 10 \u00b1 1.38 | 6.04 \u00b1 0.86 | 11.31 \u00b1 1.11 | 5.85 \u00b1 1.23 | < 0.001",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 19641,
-   "quote_end": 19730
-  },
-  {
-   "outcome": {
-    "measure": "Cycle cancelation rate",
-    "metric": "count",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Cycle cancelation rate 1 | 0 | 3 (10.34) | 0 | 3 (10.71) | 0.827",
+    "kind": "endpoint",
+    "quote": "Cycle cancelation rate 1",
     "section": "table"
    },
    "quote_score": 100.0,
    "quote_start": 19903,
-   "quote_end": 19967
-  },
-  {
-   "outcome": {
-    "measure": "Freeze all embryos",
-    "metric": "count",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Freeze all embryos 2 | 23 (76.66) | 17 (58.62) | 27 (93.10) | 15 (53.57) | 0.004",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 19972,
-   "quote_end": 20052
-  },
-  {
-   "outcome": {
-    "measure": "Clinical pregnancy rate/ ET",
-    "metric": "rate",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Clinical pregnancy rate/ ET (%) | 57.14 | 33.33 | 50 | 50 | < 0.0001",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 20057,
-   "quote_end": 20125
-  },
-  {
-   "outcome": {
-    "measure": "Clinical pregnancy rate/ Cycles",
-    "metric": "rate",
-    "timepoint_raw": null,
-    "reported_role": "unspecified",
-    "quote": "Clinical pregnancy rate/ Cycles (%) | 13 | 10 | 3 | 17 | 0.021",
-    "section": "table"
-   },
-   "quote_score": 100.0,
-   "quote_start": 20130,
-   "quote_end": 20192
+   "quote_end": 19927
   },
   {
    "outcome": {
@@ -836,12 +489,13 @@
     "metric": "rate",
     "timepoint_raw": null,
     "reported_role": "unspecified",
-    "quote": "Miscarriage rate/ ET (%) | 28.57 | 0 | 0 | 20 | 0.199",
+    "kind": "endpoint",
+    "quote": "Miscarriage rate/ ET (%)",
     "section": "table"
    },
    "quote_score": 100.0,
    "quote_start": 20197,
-   "quote_end": 20250
+   "quote_end": 20221
   },
   {
    "outcome": {
@@ -849,25 +503,27 @@
     "metric": "rate",
     "timepoint_raw": null,
     "reported_role": "unspecified",
-    "quote": "Miscarriage rate/ Cycles (%) | 6.66 | 0 | 0 | 7.14 | 0.779",
+    "kind": "endpoint",
+    "quote": "Miscarriage rate/ Cycles (%)",
     "section": "table"
    },
    "quote_score": 100.0,
    "quote_start": 20255,
-   "quote_end": 20313
+   "quote_end": 20283
   },
   {
    "outcome": {
-    "measure": "Miscarriage rate/ pregnancy",
+    "measure": "miscarriage rate per pregnancy",
     "metric": "rate",
     "timepoint_raw": null,
     "reported_role": "unspecified",
-    "quote": "Miscarriage rate/ pregnancy (%) | 50 | 0 | 0 | 40 | 0.199",
+    "kind": "endpoint",
+    "quote": "Miscarriage rate/ pregnancy (%)",
     "section": "table"
    },
    "quote_score": 100.0,
    "quote_start": 20318,
-   "quote_end": 20375
+   "quote_end": 20349
   },
   {
    "outcome": {
@@ -875,25 +531,97 @@
     "metric": "rate",
     "timepoint_raw": null,
     "reported_role": "unspecified",
-    "quote": "Live birth rate/ ET (%) | 28.57 | 33.33 | 50 | 30 | 0.896",
+    "kind": "endpoint",
+    "quote": "Live birth rate/ ET (%)",
     "section": "table"
    },
    "quote_score": 100.0,
    "quote_start": 20380,
-   "quote_end": 20437
+   "quote_end": 20403
   },
   {
    "outcome": {
-    "measure": "Live birth rate/ Cycles",
-    "metric": "rate",
+    "measure": "degenerated oocytes",
+    "metric": "mean",
     "timepoint_raw": null,
     "reported_role": "unspecified",
-    "quote": "Live birth rate/ Cycles (%) | 6.66 | 10.34 | 3.44 | 10.71 | < 0.0001",
+    "kind": "endpoint",
+    "quote": "Degeneration",
     "section": "table"
    },
-   "quote_score": 100.0,
-   "quote_start": 20442,
-   "quote_end": 20510
+   "quote_score": 0.0,
+   "quote_start": null,
+   "quote_end": null
+  },
+  {
+   "outcome": {
+    "measure": "Excellent embryos",
+    "metric": "mean",
+    "timepoint_raw": null,
+    "reported_role": "unspecified",
+    "kind": "endpoint",
+    "quote": "Excellent",
+    "section": "table"
+   },
+   "quote_score": 0.0,
+   "quote_start": null,
+   "quote_end": null
+  },
+  {
+   "outcome": {
+    "measure": "Fair embryos",
+    "metric": "mean",
+    "timepoint_raw": null,
+    "reported_role": "unspecified",
+    "kind": "endpoint",
+    "quote": "Fair",
+    "section": "table"
+   },
+   "quote_score": 0.0,
+   "quote_start": null,
+   "quote_end": null
+  },
+  {
+   "outcome": {
+    "measure": "Good embryos",
+    "metric": "mean",
+    "timepoint_raw": null,
+    "reported_role": "unspecified",
+    "kind": "endpoint",
+    "quote": "Good",
+    "section": "table"
+   },
+   "quote_score": 0.0,
+   "quote_start": null,
+   "quote_end": null
+  },
+  {
+   "outcome": {
+    "measure": "Metaphase I",
+    "metric": "mean",
+    "timepoint_raw": null,
+    "reported_role": "unspecified",
+    "kind": "endpoint",
+    "quote": "Metaphase I",
+    "section": "table"
+   },
+   "quote_score": 0.0,
+   "quote_start": null,
+   "quote_end": null
+  },
+  {
+   "outcome": {
+    "measure": "number of poor quality embryos",
+    "metric": "mean",
+    "timepoint_raw": null,
+    "reported_role": "unspecified",
+    "kind": "endpoint",
+    "quote": "Poor",
+    "section": "table"
+   },
+   "quote_score": 0.0,
+   "quote_start": null,
+   "quote_end": null
   }
  ],
  "decisions": [
@@ -901,7 +629,7 @@
    "category": "PRIMARY_DEMOTED",
    "major": true,
    "registered_id": "P1",
-   "reported_index": 3,
+   "reported_index": 9,
    "trace": {
     "lexical_f1": 1.0,
     "cosine": 1.0,
@@ -918,7 +646,7 @@
    "category": "PRIMARY_DEMOTED",
    "major": true,
    "registered_id": "P2",
-   "reported_index": 4,
+   "reported_index": 10,
    "trace": {
     "lexical_f1": 1.0,
     "cosine": 1.0,
@@ -935,7 +663,7 @@
    "category": "PRIMARY_DEMOTED",
    "major": true,
    "registered_id": "P3",
-   "reported_index": 5,
+   "reported_index": 8,
    "trace": {
     "lexical_f1": 1.0,
     "cosine": 1.0,
@@ -952,15 +680,15 @@
    "category": "MATCHED_EXACT",
    "major": false,
    "registered_id": "S1",
-   "reported_index": 7,
+   "reported_index": 12,
    "trace": {
-    "lexical_f1": 0.5,
-    "cosine": 0.847594,
-    "base": 0.691177,
+    "lexical_f1": 1.0,
+    "cosine": 1.0,
+    "base": 1.0,
     "timepoint_bonus": 0.05,
     "metric_bonus": 0.1,
     "role_bonus": 0.08,
-    "total": 0.921177,
+    "total": 1.23,
     "vetoed_by": null
    },
    "absorbed": []
@@ -969,7 +697,7 @@
    "category": "MATCHED_EXACT",
    "major": false,
    "registered_id": "S2",
-   "reported_index": 42,
+   "reported_index": 19,
    "trace": {
     "lexical_f1": 0.8,
     "cosine": 0.942723,
@@ -980,13 +708,15 @@
     "total": 0.928498,
     "vetoed_by": null
    },
-   "absorbed": []
+   "absorbed": [
+    1
+   ]
   },
   {
    "category": "MATCHED_EXACT",
    "major": false,
    "registered_id": "S3",
-   "reported_index": 1,
+   "reported_index": 14,
    "trace": {
     "lexical_f1": 1.0,
     "cosine": 1.0,
@@ -1000,8 +730,8 @@
    "absorbed": []
   },
   {
-   "category": "NEW_PRIMARY",
-   "major": true,
+   "category": "NEW_SECONDARY",
+   "major": false,
    "registered_id": null,
    "reported_index": 0,
    "trace": null,
@@ -1019,31 +749,39 @@
    "category": "NEW_SECONDARY",
    "major": false,
    "registered_id": null,
+   "reported_index": 3,
+   "trace": null,
+   "absorbed": []
+  },
+  {
+   "category": "NEW_SECONDARY",
+   "major": false,
+   "registered_id": null,
+   "reported_index": 4,
+   "trace": null,
+   "absorbed": []
+  },
+  {
+   "category": "NEW_SECONDARY",
+   "major": false,
+   "registered_id": null,
+   "reported_index": 5,
+   "trace": null,
+   "absorbed": []
+  },
+  {
+   "category": "NEW_SECONDARY",
+   "major": false,
+   "registered_id": null,
    "reported_index": 6,
    "trace": null,
    "absorbed": []
   },
   {
-   "category": "NEW_SECONDARY",
-   "major": false,
+   "category": "NEW_PRIMARY",
+   "major": true,
    "registered_id": null,
-   "reported_index": 8,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 9,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 10,
+   "reported_index": 7,
    "trace": null,
    "absorbed": []
   },
@@ -1059,23 +797,7 @@
    "category": "NEW_SECONDARY",
    "major": false,
    "registered_id": null,
-   "reported_index": 12,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
    "reported_index": 13,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 14,
    "trace": null,
    "absorbed": []
   },
@@ -1108,14 +830,6 @@
    "major": false,
    "registered_id": null,
    "reported_index": 18,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 19,
    "trace": null,
    "absorbed": []
   },
@@ -1230,244 +944,12 @@
    "reported_index": 33,
    "trace": null,
    "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 34,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 35,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 36,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 37,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 38,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 39,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 40,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 41,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 43,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 44,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 45,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 46,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 47,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 48,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 49,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 50,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 51,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 52,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 53,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 54,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 55,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 56,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 57,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 58,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 59,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 60,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 61,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 62,
-   "trace": null,
-   "absorbed": []
-  },
-  {
-   "category": "NEW_SECONDARY",
-   "major": false,
-   "registered_id": null,
-   "reported_index": 63,
-   "trace": null,
-   "absorbed": []
   }
  ],
  "discrepant": true,
  "usage": {
-  "input_tokens": 9020,
-  "output_tokens": 5737,
-  "usd": 0.0058199
+  "input_tokens": 28215,
+  "output_tokens": 8020,
+  "usd": 0.0035117544
  }
 }
