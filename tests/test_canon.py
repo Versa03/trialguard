@@ -12,6 +12,7 @@ from trialguard.canon import (
     conflict,
     is_component_of,
     metric_class,
+    registry_acronym_definitions,
     timepoint_days,
 )
 from trialguard.models import (
@@ -887,3 +888,215 @@ def test_hyphenated_curated_acronym_still_matches_itself() -> None:
 def test_long_form_containing_its_own_acronym_is_not_expanded() -> None:
     reg = _registered_with("HIV Infection Value (HIV)", "")
     assert "infection value infection value" not in reg.text
+
+
+def test_registry_acronym_definitions_expand_bare_reported_measures() -> None:
+    outcomes = (
+        RegisteredOutcome(
+            id="S1",
+            role="secondary",
+            measure="ovarian hyper stimulation syndrome (OHSS) rate",
+            description="Total number of cases with symptoms of ovarian hyper-stimulation syndrome.",
+        ),
+        RegisteredOutcome(
+            id="S2",
+            role="secondary",
+            measure="Quality of retrieved oocytes",
+            description="Assessed via embryo morphology score (EMS) at day 3.",
+        ),
+    )
+    trial_defs = registry_acronym_definitions(outcomes)
+    assert trial_defs == {
+        "OHSS": "ovarian hyper stimulation syndrome",
+        "EMS": "embryo morphology score",
+    }
+    reg = canonicalize_registered(outcomes[0], acronym_definitions=trial_defs)[0]
+    rep = canonicalize_reported(
+        AlignedOutcome(
+            outcome=ExtractedOutcome(
+                measure="OHSS rate",
+                metric="rate",
+                reported_role="secondary",
+                quote="OHSS rate was lower in the minimal group.",
+                section="results",
+            ),
+            quote_score=100,
+        ),
+        0,
+        acronym_definitions=trial_defs,
+    )
+    assert rep.text == reg.text
+    assert "ohss" not in rep.tokens
+
+
+def test_registry_acronyms_do_not_override_curated_synonyms_or_split_hyphens() -> None:
+    outcomes = (
+        RegisteredOutcome(
+            id="P1",
+            role="primary",
+            measure="Lower Dose Level (LDL) at 12 weeks",
+            description="Progression-free survival (PFS) and ovarian stimulation (OS).",
+        ),
+    )
+    trial_defs = registry_acronym_definitions(outcomes)
+    assert trial_defs == {}
+
+    poisoned = {"LDL": "Lower Dose Level", "PFS": "Pediatric Functional Score", "OS": "Ovarian Stimulation"}
+    ldl_rep = canonicalize_reported(
+        AlignedOutcome(
+            outcome=ExtractedOutcome(measure="LDL", quote="LDL", section="results"),
+            quote_score=100,
+        ),
+        0,
+        acronym_definitions=poisoned,
+    )
+    assert ldl_rep.text == "ldl cholesterol"
+    assert conflict(ldl_rep, reported("Total cholesterol")) == "total_vs_ldl_hdl_cholesterol"
+
+    ldlc_rep = canonicalize_reported(
+        AlignedOutcome(
+            outcome=ExtractedOutcome(measure="Change in LDL-C", quote="Change in LDL-C", section="results"),
+            quote_score=100,
+        ),
+        1,
+        acronym_definitions=poisoned,
+    )
+    assert ldlc_rep.text == "change in ldl cholesterol"
+
+    pfs_rep = canonicalize_reported(
+        AlignedOutcome(
+            outcome=ExtractedOutcome(measure="PFS", quote="PFS", section="results"),
+            quote_score=100,
+        ),
+        2,
+        acronym_definitions=poisoned,
+    )
+    assert pfs_rep.text == "progression free survival"
+    assert conflict(pfs_rep, registered("Overall survival")) == "overall_vs_progression_free_survival"
+
+    os_rep = canonicalize_reported(
+        AlignedOutcome(
+            outcome=ExtractedOutcome(measure="OS", quote="OS", section="results"),
+            quote_score=100,
+        ),
+        3,
+        acronym_definitions=poisoned,
+    )
+    assert os_rep.text == "overall survival"
+
+
+def test_reported_own_acronym_definition_overrides_registry_definition() -> None:
+    outcomes = (
+        RegisteredOutcome(
+            id="S1",
+            role="secondary",
+            measure="ovarian hyper stimulation syndrome (OHSS) rate",
+        ),
+    )
+    trial_defs = registry_acronym_definitions(outcomes)
+
+    rep_in_quote = canonicalize_reported(
+        AlignedOutcome(
+            outcome=ExtractedOutcome(
+                measure="OHSS rate",
+                quote="Oral Health Satisfaction Survey (OHSS) rate was 92%.",
+                section="results",
+            ),
+            quote_score=100,
+        ),
+        0,
+        acronym_definitions=trial_defs,
+    )
+    assert rep_in_quote.text == "oral health satisfaction survey rate"
+
+    rep_in_measure = canonicalize_reported(
+        AlignedOutcome(
+            outcome=ExtractedOutcome(
+                measure="Oral Health Satisfaction Survey (OHSS) rate",
+                quote="Oral Health Satisfaction Survey (OHSS) rate was 92%.",
+                section="results",
+            ),
+            quote_score=100,
+        ),
+        1,
+        acronym_definitions=trial_defs,
+    )
+    assert rep_in_measure.text == "oral health satisfaction survey rate"
+
+
+def test_registry_acronym_in_reported_parenthetical_use_expands_without_deleting_qualifier() -> None:
+    outcomes = (
+        RegisteredOutcome(
+            id="S1",
+            role="secondary",
+            measure="ovarian hyper stimulation syndrome (OHSS) rate",
+        ),
+    )
+    trial_defs = registry_acronym_definitions(outcomes)
+    rep = canonicalize_reported(
+        AlignedOutcome(
+            outcome=ExtractedOutcome(
+                measure="Adverse event (OHSS)",
+                quote="Adverse event (OHSS) occurred in 3 patients.",
+                section="results",
+            ),
+            quote_score=100,
+        ),
+        0,
+        acronym_definitions=trial_defs,
+    )
+    assert "ovarian hyper stimulation syndrome" in rep.text
+    assert "adverse event" in rep.text
+
+
+def test_registry_acronym_defined_differently_in_a_description_is_dropped() -> None:
+    outcomes = (
+        RegisteredOutcome(
+            id="P1",
+            role="primary",
+            measure="Primary outcome",
+            description="Patients completed a clinical rating (CR) questionnaire.",
+        ),
+        RegisteredOutcome(
+            id="S1",
+            role="secondary",
+            measure="Complete remission (CR) rate",
+        ),
+    )
+    trial_defs = registry_acronym_definitions(outcomes)
+    assert "CR" not in trial_defs
+
+
+def test_registry_acronym_definitions_drop_conflicting_long_forms() -> None:
+    outcomes = (
+        RegisteredOutcome(id="P1", role="primary", measure="All Cause Mortality (ACM) at 12 months"),
+        RegisteredOutcome(id="S1", role="secondary", measure="Acute Cardiac Monitoring (ACM) duration"),
+    )
+    trial_defs = registry_acronym_definitions(outcomes)
+    assert "ACM" not in trial_defs
+
+
+def test_registry_acronym_conflict_survives_a_repeated_definition() -> None:
+    outcomes = (
+        RegisteredOutcome(
+            id="P1",
+            role="primary",
+            measure="All Cause Mortality (ACM)",
+            description="Death from any cause, All Cause Mortality (ACM), at 12 months.",
+        ),
+        RegisteredOutcome(id="S1", role="secondary", measure="Acute Cardiac Monitoring (ACM)"),
+    )
+    assert "ACM" not in registry_acronym_definitions(outcomes)
+
+
+def test_registry_acronym_conflict_between_measure_and_description_is_dropped() -> None:
+    outcomes = (
+        RegisteredOutcome(id="P1", role="primary", measure="All Cause Mortality (ACM)"),
+        RegisteredOutcome(
+            id="S1",
+            role="secondary",
+            measure="Secondary outcome",
+            description="Hours of Acute Cardiac Monitoring (ACM) per patient.",
+        ),
+    )
+    assert "ACM" not in registry_acronym_definitions(outcomes)
