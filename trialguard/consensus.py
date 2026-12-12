@@ -21,8 +21,8 @@ their measures match at one of two strictness tiers:
 
 The measure text, tokens and timepoint days all come from ``canon.py`` (the
 same normalization the verdict uses).  ``canon.conflict`` is a hard veto, and
-two measures that carry conflicting numbers (grade 3 vs grade 4, a 2-week vs a
-4-week threshold) are never grouped.  Timepoints are compatible when both are
+two measures with conflicting cutoffs (``verdict.threshold_conflict``: grade 3
+vs grade 4, PD-L1 >=1% vs <1%) are never grouped.  Timepoints are compatible when both are
 missing, both are within 10% (``12 weeks`` and ``week 12`` are both 84 days),
 or exactly one is present and the quote spans overlap.
 
@@ -56,11 +56,10 @@ quality instead of silently becoming 100%.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from . import canon
+from . import canon, verdict
 from .models import AlignedOutcome, CanonicalOutcome
 
 _OVERLAP_F1 = 0.55
@@ -161,7 +160,7 @@ def _same_outcome(left: _Node, right: _Node) -> tuple[int, float] | None:
         return None
     if not _timepoints_compatible(left, right, overlapping):
         return None
-    if _numbers_conflict(left, right):
+    if verdict.threshold_conflict(left.canonical, right.canonical) is not None:
         return None
     f1 = canon._token_f1(left.canonical.tokens, right.canonical.tokens)
     if overlapping:
@@ -182,18 +181,6 @@ def _timepoints_compatible(left: _Node, right: _Node, overlapping: bool) -> bool
     return abs(left_days - right_days) <= tolerance
 
 
-def _numbers_conflict(left: _Node, right: _Node) -> bool:
-    left_numbers = _numbers(left.canonical.tokens)
-    right_numbers = _numbers(right.canonical.tokens)
-    if not left_numbers or not right_numbers:
-        return False
-    return not (left_numbers <= right_numbers or right_numbers <= left_numbers)
-
-
-def _numbers(tokens: frozenset[str]) -> frozenset[str]:
-    return frozenset(token for token in tokens if re.search(r"\d", token))
-
-
 def _overlaps(left: tuple[int, int], right: tuple[int, int]) -> bool:
     return left[0] < right[1] and right[0] < left[1]
 
@@ -210,6 +197,7 @@ def _node_key(node: _Node) -> tuple:
         outcome.timepoint_raw or "",
         outcome.metric or "",
         outcome.reported_role,
+        outcome.kind,
         outcome.section,
         node.item.quote_score,
         outcome.quote,

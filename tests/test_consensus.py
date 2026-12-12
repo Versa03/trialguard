@@ -187,3 +187,52 @@ def test_k1_returns_the_sample_unchanged() -> None:
 
 def test_no_samples_yield_nothing() -> None:
     assert consensus([]) == ()
+
+
+def _kind_item(kind: str):
+    from trialguard.models import AlignedOutcome, ExtractedOutcome
+
+    outcome = ExtractedOutcome(
+        measure="Overall survival", metric=None, timepoint_raw=None, reported_role="secondary",
+        quote="Overall survival was longer.", section="results", kind=kind,
+    )
+    return AlignedOutcome(outcome=outcome, quote_score=100.0, quote_start=10, quote_end=38)
+
+
+def test_representative_kind_does_not_depend_on_sample_order():
+    from itertools import permutations
+
+    from trialguard.consensus import consensus
+
+    samples = [[_kind_item("endpoint")], [_kind_item("safety_event")], [_kind_item("safety_event")]]
+    kinds = {consensus(list(order))[0].outcome.kind for order in permutations(samples)}
+    assert len(kinds) == 1
+
+
+def _measure_item(measure: str, start: int):
+    from trialguard.models import AlignedOutcome, ExtractedOutcome
+
+    outcome = ExtractedOutcome(
+        measure=measure, metric=None, timepoint_raw=None, reported_role="secondary",
+        quote=measure, section="results",
+    )
+    return AlignedOutcome(outcome=outcome, quote_score=100.0, quote_start=start, quote_end=start + len(measure))
+
+
+def test_opposite_cutoffs_are_not_grouped():
+    from trialguard.consensus import consensus
+
+    hi = "Overall survival by PD-L1 expression >=1%"
+    lo = "Overall survival by PD-L1 expression <1%"
+    merged = consensus([[_measure_item(hi, 0), _measure_item(lo, 60)], [_measure_item(hi, 0), _measure_item(lo, 60)]])
+    assert sorted(o.outcome.measure for o in merged) == sorted([hi, lo])
+    split = consensus([[_measure_item(hi, 0)], [_measure_item(lo, 0)]])
+    assert len(split) == 0
+
+
+def test_day_count_and_week_timepoint_restatements_group():
+    from trialguard.consensus import consensus
+
+    a = _measure_item("28-day all-cause mortality", 0)
+    b = _measure_item("all-cause mortality at 4 weeks", 0)
+    assert len(consensus([[a], [b]])) == 1
