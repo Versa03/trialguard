@@ -273,16 +273,24 @@ def _inline_long_form(before: str, acronym: str) -> str | None:
     return " ".join(w for w, _, _ in words[chosen[-1] :])
 
 
+def _curated_acronym(acronym: str) -> bool:
+    """synonyms.json already maps this acronym; its curated expansion wins ("LDL" -> "ldl cholesterol")."""
+    data = _load("synonyms.json")
+    return acronym.lower() in data["acronyms"] or acronym in data["ambiguous_acronyms"]
+
+
 def _inline_acronym_definitions(*texts: str) -> dict[str, str]:
     """Acronym -> long form, defined only inside the given texts of one outcome."""
     definitions: dict[str, str] = {}
     for text in texts:
         for match in _ACRONYM_PAREN.finditer(text):
             acronym = match.group(1)
-            if acronym in definitions or not _valid_inline_acronym(acronym):
+            if acronym in definitions or not _valid_inline_acronym(acronym) or _curated_acronym(acronym):
                 continue
             long_form = _inline_long_form(text[: match.start()], acronym)
-            if long_form:
+            # "HIV Infection Value (HIV)" contains its own acronym; expanding it
+            # would repeat the rest of the long form.
+            if long_form and not re.search(rf"(?<![A-Za-z0-9]){re.escape(acronym)}(?![A-Za-z0-9])", long_form):
                 definitions[acronym] = long_form
     return definitions
 
@@ -310,7 +318,7 @@ def _expand_inline_acronyms(text: str, definitions: dict[str, str]) -> str:
 
         text = paren.sub(replace, text)
         text = re.sub(
-            r"(?<![A-Za-z0-9])" + re.escape(acronym) + r"(?![A-Za-z0-9])",
+            r"(?<![A-Za-z0-9-])" + re.escape(acronym) + r"(?![A-Za-z0-9-])",
             lambda _match, lf=long_form: lf,
             text,
         )

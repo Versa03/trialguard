@@ -716,8 +716,8 @@ def test_inline_acronym_definition_expands_the_registered_measure() -> None:
 
 
 def test_inline_acronym_definition_collects_small_words() -> None:
-    assert _inline_acronym_definitions("Health-related quality of life (QOL)") == {
-        "QOL": "quality of life"
+    assert _inline_acronym_definitions("Duration of hospital stay (DHS)") == {
+        "DHS": "Duration of hospital stay"
     }
     assert _inline_acronym_definitions(
         "FACT score",
@@ -858,3 +858,32 @@ def test_hba1c_parenthetical_still_canonicalizes() -> None:
         )
     )[0]
     assert "glycated" in item.tokens
+
+
+def _registered_with(measure: str, description: str) -> CanonicalOutcome:
+    return canonicalize_registered(
+        RegisteredOutcome(id="P1", role="primary", measure=measure, description=description, time_frame="12 months")
+    )[0]
+
+
+@pytest.mark.parametrize(
+    ("measure", "description"),
+    [
+        ("LDL cholesterol", "Low-density lipoprotein (LDL) cholesterol at 12 months."),
+        ("HDL cholesterol", "High-density lipoprotein (HDL) cholesterol at 12 months."),
+    ],
+)
+def test_curated_acronym_keeps_its_cholesterol_veto(measure: str, description: str) -> None:
+    reg = _registered_with(measure, description)
+    assert conflict(reg, reported("Total cholesterol")) == "total_vs_ldl_hdl_cholesterol"
+
+
+def test_hyphenated_curated_acronym_still_matches_itself() -> None:
+    reg = _registered_with("Change in LDL-C", "Low-density lipoprotein (LDL) cholesterol change from baseline.")
+    for text in ("Change in LDL-C", "Change in LDL cholesterol"):
+        assert reg.text == reported(text).text, text
+
+
+def test_long_form_containing_its_own_acronym_is_not_expanded() -> None:
+    reg = _registered_with("HIV Infection Value (HIV)", "")
+    assert "infection value infection value" not in reg.text
