@@ -289,3 +289,30 @@ def test_sentence_final_cutoff_is_read():
 )
 def test_these_cutoff_pairs_do_not_veto(a, b):
     assert verdict.threshold_conflict(registered(a)[0], reported(b)) is None
+
+
+@needs_model
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_a_demotion_declared_in_the_methods_survives_a_role_less_results_row(embedder, order):
+    texts = {0: ("fertilization rate", "unspecified"), 1: ("fertilization rate", "secondary")}
+    reps = [reported(texts[k][0], index, texts[k][1]) for index, k in enumerate(order)]
+    decisions = verdict.decide(registered("Fertilization rate"), reps, embedder)
+    assert [d.category for d in decisions] == [Category.PRIMARY_DEMOTED]
+    assert verdict.is_discrepant(decisions)
+
+
+@needs_model
+def test_a_role_less_restatement_of_a_matched_outcome_is_not_new(embedder):
+    reps = [reported("clinical pregnancy rate", 0, "secondary"), reported("clinical pregnancy rate", 1)]
+    decisions = verdict.decide(registered("Clinical pregnancy rate", "secondary"), reps, embedder)
+    assert categories(decisions) == [("S1", 0, Category.MATCHED_EXACT)]
+    assert decisions[0].absorbed == (1,)
+
+
+@needs_model
+def test_a_restatement_with_a_conflicting_declared_role_stays_visible(embedder):
+    reps = [reported("fertilization rate", 0), reported("fertilization rate", 1, "secondary"),
+            reported("fertilization rate", 2, "primary")]
+    decisions = verdict.decide(registered("Fertilization rate"), reps, embedder)
+    assert categories(decisions) == [("P1", 2, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
+    assert decisions[0].absorbed == (0,)

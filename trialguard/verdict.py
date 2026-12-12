@@ -306,6 +306,28 @@ def is_sibling_timepoint(
     )
 
 
+def is_restatement(rep: CanonicalOutcome, twin: CanonicalOutcome) -> bool:
+    """The same measure, metric and timepoint stated again, as papers do in the abstract, methods, results and tables.
+
+    Explicit roles must agree: a report the paper calls primary next to one it calls secondary is a role conflict to
+    surface, not a restatement to fold away.
+    """
+    if "unspecified" not in (rep.role, twin.role) and rep.role != twin.role:
+        return False
+    if measure_tokens(rep) != measure_tokens(twin) or metric_changed(twin, rep):
+        return False
+    return rep.timepoint_days is None or twin.timepoint_days is None or timepoints_agree(rep.timepoint_days, twin.timepoint_days)
+
+
+def declared(rep: CanonicalOutcome, restatements: Sequence[CanonicalOutcome]) -> CanonicalOutcome:
+    """A role-less report takes the role the paper declares for the same outcome elsewhere ("secondary outcomes
+    were ..."), so a demotion stated in the methods is not hidden by a role-less results row."""
+    if rep.role != "unspecified":
+        return rep
+    roles = {r.role for r in restatements} - {"unspecified"}
+    return rep.model_copy(update={"role": roles.pop()}) if len(roles) == 1 else rep
+
+
 def decide(
     registered: Sequence[CanonicalOutcome],
     reported: Sequence[CanonicalOutcome],
@@ -317,7 +339,8 @@ def decide(
 
     A registered entry split into several timepoints is one row in the assignment, so it can take at most one
     reported outcome and cannot steal another outcome's match. Further reports of the same measure at other
-    registered timepoints are listed in `absorbed` instead of being flagged NEW. Components of a matched composite
+    registered timepoints, and restatements of the matched report, are listed in `absorbed` instead of being flagged
+    NEW. A role-less match is classified with the role its restatements declare. Components of a matched composite
     are not NEW either. `suppress_missing` is set in abstract-only mode, where absence proves nothing.
     """
     traces = score_matrix(registered, reported, embedder)
@@ -330,7 +353,9 @@ def decide(
         if j in explained:
             continue
         for s, matched in matches.items():
-            if is_sibling_timepoint(j, matched, groups[s], registered, reported, traces):
+            if is_sibling_timepoint(j, matched, groups[s], registered, reported, traces) or is_restatement(
+                reported[j], reported[matched[1]]
+            ):
                 absorbed[s].append(j)
                 explained.add(j)
                 break
@@ -339,7 +364,8 @@ def decide(
     for s, items in groups.items():
         if s in matches:
             i, j = matches[s]
-            category = classify(registered[i], reported[j])
+            rep = declared(reported[j], [reported[k] for k in absorbed[s]])
+            category = classify(registered[i], rep)
             out.append(Decision(
                 category=category, major=is_major(category, registered[i].role), registered_id=s,
                 reported_index=j, trace=traces[i][j], absorbed=tuple(absorbed[s]),
