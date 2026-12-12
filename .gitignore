@@ -9,3 +9,4 @@ data/papers/
 !docs/**/*.pdf
 .multiswarm/
 .audit/
+docs/plan/
