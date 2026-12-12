@@ -1,0 +1,17 @@
+{
+  "major adverse cardiovascular events": [
+    "myocardial infarction",
+    "stroke",
+    "cardiovascular death",
+    "urgent revascularisation",
+    "hospitalisation for unstable angina"
+  ],
+  "major adverse cardiac and cerebrovascular events": [
+    "myocardial infarction",
+    "stroke",
+    "cardiovascular death",
+    "urgent revascularisation",
+    "hospitalisation for unstable angina",
+    "revascularisation"
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "rules": [
+    {
+      "class": "time_to_event",
+      "phrases": ["time to", "time until", "time from", "time to event", "survival", "hazard", "event free", "progression free"]
+    },
+    {
+      "class": "binary",
+      "phrases": [
+        "proportion of patients", "proportion of participants", "proportion of subjects",
+        "percentage of patients", "percentage of participants", "percentage of subjects",
+        "number of patients", "number of participants", "number of subjects",
+        "percentage with", "proportion with",
+        "patients with", "participants with", "subjects with",
+        "achieving", "achieved", "responder",
+        "incidence", "risk of", "odds", "remission",
+        "response rate", "cure rate", "event rate"
+      ]
+    },
+    {
+      "class": "count",
+      "phrases": ["per patient", "per participant", "per subject", "number of episodes", "number of events", "episodes of", "number of exacerbations", "exacerbations per", "annualised relapse rate"]
+    },
+    {
+      "class": "continuous",
+      "phrases": [
+        "mean change", "median change", "change in", "change from baseline", "change from",
+        "percentage change", "percent change", "percent predicted", "predicted",
+        "heart rate", "respiratory rate", "glomerular filtration rate",
+        "tumour size", "level", "concentration", "score", "mean", "median", "value", "change"
+      ]
+    },
+    {
+      "class": "binary",
+      "phrases": [
+        "proportion", "percentage", "percent", "rate", "incidence",
+        "risk", "odds", "response", "remission"
+      ]
+    }
+  ]
+}
