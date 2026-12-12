@@ -456,12 +456,24 @@ def test_fetch_oa_paper_returns_none_for_404_empty_and_non_jats():
     assert fetch_oa_paper("PMC0", _client(respond("<article><body>"))) is None
 
 
-def test_fetch_oa_paper_propagates_5xx():
-    def handler(request):
-        return httpx.Response(503)
+def test_an_author_manuscript_europe_pmc_refuses_is_read_from_ncbi():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "www.ebi.ac.uk":
+            return httpx.Response(500)
+        assert request.url.params["db"] == "pmc" and request.url.params["id"] == "4700047"
+        return httpx.Response(200, text="<pmc-articleset>" + JATS_XML[JATS_XML.index("<article "):] + "</pmc-articleset>")
 
+    paper = fetch_oa_paper("PMC4700047", _client(handler))
+    assert paper is not None and "methods" in names(paper)
+
+
+def test_no_full_text_from_either_source_is_none_not_an_error():
+    assert fetch_oa_paper("PMC4700047", _client(lambda request: httpx.Response(503))) is None
+
+
+def test_a_client_error_from_europe_pmc_still_raises():
     with pytest.raises(httpx.HTTPStatusError):
-        fetch_oa_paper("PMC4700047", _client(handler))
+        fetch_oa_paper("PMC4700047", _client(lambda request: httpx.Response(429)))
 
 
 def test_fetch_abstract_strips_markup_but_keeps_inequalities():
