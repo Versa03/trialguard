@@ -43,18 +43,28 @@ def audit(
     paper = load_paper(ids, client, pdf)
 
     extracted, usage = extract(paper, llm)
-    reported = tuple(o for o in extracted if o.aligned)
+    # Only quotes found in the paper feed the verdict; every extracted outcome stays in the result so the
+    # alignment rate is measurable. `positions[j]` maps a verdict index back into `extracted`.
+    positions = [i for i, o in enumerate(extracted) if o.aligned]
 
     registered = [c for o in registry.outcomes for c in canon.canonicalize_registered(o)]
-    canonical_reported = [canon.canonicalize_reported(o, i) for i, o in enumerate(reported)]
-    decisions = verdict.decide(
-        registered, canonical_reported, embedder, suppress_missing=paper.abstract_only
+    canonical_reported = [canon.canonicalize_reported(extracted[i], i) for i in positions]
+    decisions = tuple(
+        d.model_copy(
+            update={
+                "reported_index": None if d.reported_index is None else positions[d.reported_index],
+                "absorbed": tuple(positions[j] for j in d.absorbed),
+            }
+        )
+        for d in verdict.decide(
+            registered, canonical_reported, embedder, suppress_missing=paper.abstract_only
+        )
     )
     return AuditResult(
         ids=ids,
         registry=registry,
         paper_source=paper.source,
-        reported=reported,
+        reported=extracted,
         decisions=decisions,
         discrepant=verdict.is_discrepant(decisions),
         usage=usage,
