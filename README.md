@@ -167,7 +167,7 @@ uv run python run_benchmark.py --split dev --full-text --plan-only
 | Quote alignment | 0.99 | n/a |
 | USD / paper / run | 0.0047 | 0.00042 |
 
-> **Dev result files:** [`bench/results/dev-fulltext.json`](bench/results/dev-fulltext.json) and [`bench/results/dev-fulltext-baseline.json`](bench/results/dev-fulltext-baseline.json), with the run logs alongside. Recompute the table above from those files with `uv run python scripts/compare_common_trials.py bench/results/dev-fulltext.json bench/results/dev-fulltext-baseline.json`.
+> **Dev result files:** [`bench/results/dev-fulltext.json`](bench/results/dev-fulltext.json) and [`bench/results/dev-fulltext-baseline.json`](bench/results/dev-fulltext-baseline.json), with the run logs alongside. Recompute macro-F1 and novel-count MAE with `uv run python scripts/compare_common_trials.py bench/results/dev-fulltext.json bench/results/dev-fulltext-baseline.json`, and the stability and cost rows with `uv run python run_benchmark.py --compare bench/results/dev-fulltext.json bench/results/dev-fulltext-baseline.json`.
 
 ### Holdout (not used for tuning)
 
