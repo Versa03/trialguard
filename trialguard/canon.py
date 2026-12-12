@@ -44,7 +44,7 @@ _UNIT_ALIASES = {
 _UNIT_ABBREVIATION = re.compile(r"(?<![a-z0-9])(wk|wks|mo|mos|yr|yrs|hr|hrs)(?![a-z0-9])")
 # "30d", "6m", "2yr", "24h": a number glued to its unit. No whitespace is
 # allowed for the single-letter forms, so "Phase 2 H" never becomes hours.
-_ATTACHED_UNIT = re.compile(r"(\d+(?:\.\d+)?)(wks?|mos?|yrs?|hrs?|h|d|m)(?![a-z])")
+_ATTACHED_UNIT = re.compile(r"(\d+(?:\.\d+)?)(wks?|mos?|yrs?|hrs?|h|d|m)(?![a-z0-9])")
 _ATTACHED_UNITS = {
     "wk": "weeks",
     "wks": "weeks",
@@ -417,6 +417,17 @@ def timepoint_days(text: str) -> list[int]:
         first = True
         while 0 <= cursor < len(tokens):
             current = tokens[cursor][0]
+            # "Weeks 12 (3 months) and 13": a unit-first list continues after
+            # a parenthetical restatement. The parenthetical numbers are bound
+            # by their own pass, so step over the group.
+            if step > 0 and not first and current == "(":
+                close = cursor + step
+                while 0 <= close < len(tokens) and tokens[close][0] != ")":
+                    close += step
+                if 0 <= close < len(tokens):
+                    cursor = close + step
+                    continue
+                break
             if expect_number:
                 if not _NUMBER.fullmatch(current):
                     # Separators are only list glue after a number, never before
@@ -477,7 +488,8 @@ def timepoint_days(text: str) -> list[int]:
         if days:
             # Exact restatements are always one timepoint.
             if value == days[-1]:
-                previous_parenthetical = previous_parenthetical or parenthetical
+                # The flag belongs to the kept element; skipped items must not
+                # leak it onto a later distinct timepoint.
                 continue
             # Only a parenthetical restatement ("24 weeks (6 months)") may be
             # within 10% but not equal. Distinct listed timepoints such as
@@ -486,7 +498,6 @@ def timepoint_days(text: str) -> list[int]:
                 abs(value - days[-1]) <= 0.10 * days[-1]
                 and (parenthetical or previous_parenthetical)
             ):
-                previous_parenthetical = previous_parenthetical or parenthetical
                 continue
         days.append(value)
         previous_parenthetical = parenthetical
@@ -585,12 +596,37 @@ def _term_words(terms: list[str] | tuple[str, ...]) -> frozenset[str]:
     return frozenset(word for term in terms for word in term.split())
 
 
+def _coordinated_opposites(
+    text: str, own_spans: list[tuple[int, int]], own: list[str], other: list[str]
+) -> bool:
+    """True when a side names both concepts: "major or minor bleeding".
+
+    Only a modifier of `other` that sits directly before an `own` span through
+    "and"/"or"/"/" counts. Shared clinical context ("cardiovascular disease",
+    "type 2 diabetes", "high-risk patients") is not a word difference and must
+    never disable the conflict vetoes.
+    """
+    own_words = _term_words(own)
+    for start, _end in own_spans:
+        before = text[:start]
+        for other_term in other:
+            for word in _term_words([other_term]) - own_words:
+                if word in _stopwords():
+                    continue
+                if re.search(
+                    r"(?<![a-z0-9])" + re.escape(word) + r"\s+(?:and|or|/)\s+$",
+                    before,
+                ):
+                    return True
+    return False
+
+
 def _exclusive(text: str, own: list[str], other: list[str]) -> bool:
     """True when the text carries `own` and only `own`, never `other`.
 
     "serious adverse events" is serious-AE-only even though "adverse event" is a
-    substring of it. A distinctive `other` word ("major" in "Major or minor
-    bleeding") must not appear outside the `own` spans either.
+    substring of it. A side that explicitly coordinates both concepts ("Major
+    or minor bleeding") is not exclusive to either.
     """
     own_spans = _spans(text, own)
     if not own_spans:
@@ -600,17 +636,7 @@ def _exclusive(text: str, own: list[str], other: list[str]) -> bool:
         for start, end in _spans(text, other)
     ):
         return False
-    for word in _term_words(other) - _term_words(own):
-        if word in _stopwords():
-            continue
-        pattern = re.compile(r"(?<![a-z0-9])" + re.escape(word) + r"(?![a-z0-9])")
-        for match in pattern.finditer(text):
-            if not any(
-                own_start <= match.start() and match.end() <= own_end
-                for own_start, own_end in own_spans
-            ):
-                return False
-    return True
+    return not _coordinated_opposites(text, own_spans, own, other)
 
 
 def conflict(a: CanonicalOutcome, b: CanonicalOutcome) -> str | None:

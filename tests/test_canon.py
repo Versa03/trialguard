@@ -119,6 +119,45 @@ CONFLICT_PAIRS = [
         "mortality_vs_hospitalisation",
     ),
     ("death", "hospitalisation", "mortality_vs_hospitalisation"),
+    # Wave-5 blocker: shared clinical context words ("disease", "2",
+    # "treatment", "high", "cardiovascular") must not cancel a veto.
+    (
+        "Overall survival in patients with metastatic disease",
+        "Progression-free survival in patients with metastatic disease",
+        "overall_vs_progression_free_survival",
+    ),
+    (
+        "Overall survival in coronary artery disease",
+        "Event-free survival in coronary artery disease",
+        "overall_vs_progression_free_survival",
+    ),
+    (
+        "Fasting plasma glucose in type 2 diabetes",
+        "Postprandial plasma glucose in type 2 diabetes",
+        "fasting_vs_postprandial_glucose",
+    ),
+    (
+        "All-cause mortality in patients with cardiovascular disease",
+        "Cardiovascular mortality in patients with cardiovascular disease",
+        "all_cause_vs_cardiovascular_mortality",
+    ),
+    (
+        "LDL cholesterol in high-risk patients",
+        "HDL cholesterol in high-risk patients",
+        "ldl_vs_hdl_cholesterol",
+    ),
+    ("Treatment efficacy", "Treatment toxicity", "efficacy_vs_safety"),
+    (
+        "Treatment-emergent adverse events",
+        "Efficacy of drug X",
+        "efficacy_vs_safety",
+    ),
+    ("Safety of treatment", "Treatment response", "efficacy_vs_safety"),
+    (
+        "Total cardiovascular mortality",
+        "All-cause mortality",
+        "all_cause_vs_cardiovascular_mortality",
+    ),
 ]
 
 # Wave-1 dual-concept repros. Every one of these fired a veto on f896783 when
@@ -210,6 +249,13 @@ TIMEPOINTS = [
     ("6 mos", [183]),
     ("2 yrs", [730]),
     ("6 hours", [1]),
+    # Wave-5 should-fix: a parenthetical restatement collapses into the
+    # timepoint it follows, never into a later distinct timepoint.
+    ("24 weeks (6 months) and 26 weeks", [168, 182]),
+    ("12 months (52 weeks) and 13 months", [365, 396]),
+    ("Weeks 12 (3 months) and 13", [84, 91]),
+    # Wave-5 nit: "m2" (body-surface area) is not a month.
+    ("1.73m2", []),
 ]
 
 METRICS = [
@@ -267,6 +313,11 @@ METRICS = [
     ("event-free survival", MetricClass.TIME_TO_EVENT),
     ("number of exacerbations per patient", MetricClass.COUNT),
     ("number of episodes of hypoglycaemia", MetricClass.COUNT),
+    # Wave-5 nit: strong binary framing outranks the "episodes of" count phrase.
+    (
+        "Percentage of participants with episodes of hypoglycemia",
+        MetricClass.BINARY,
+    ),
     ("", MetricClass.UNKNOWN),
 ]
 
