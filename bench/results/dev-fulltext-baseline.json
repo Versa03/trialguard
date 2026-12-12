@@ -1,0 +1,778 @@
+{
+  "config": {
+    "split": "dev",
+    "oa_only": false,
+    "full_text": true,
+    "runs": 5,
+    "baseline": true,
+    "max_usd": 0.1,
+    "force_holdout": false,
+    "argv": [
+      "--split",
+      "dev",
+      "--full-text",
+      "--runs",
+      "5",
+      "--baseline",
+      "--max-usd",
+      "0.10",
+      "--out",
+      "bench/results/dev-fulltext-baseline.json"
+    ]
+  },
+  "generated_at": "2026-12-12T11:08:39.238493+00:00",
+  "git_sha": "4f09980da8dc0e6b462d0808c2f141afee0fb002",
+  "split_hash": "3c99cd1af24246d97dc01f4b10f14b68f30854808f025fd48e3e25ec62822c0f",
+  "gold_sha256": "a63bd242dcac6182a7dcbc8eef234f52f2c9f06bafdae88b0bfb3cd583a212e1",
+  "holdout_lock": null,
+  "n_trials": 6,
+  "n_outcome_decisions": 31,
+  "n_drift_flagged": 3,
+  "n_abstract_only": 0,
+  "stability": {
+    "runs": 5,
+    "outcome_decisions": 0.8823529411764706,
+    "trials": 1.0
+  },
+  "paper_sources": {
+    "scored": {
+      "author_manuscript": 3,
+      "pdf": 3
+    },
+    "n_scored": 6,
+    "n_abstract_only": 0,
+    "n_skipped": 0,
+    "n_no_full_text": 9,
+    "no_full_text": [
+      "NCT00402519",
+      "NCT00784433",
+      "NCT00799045",
+      "NCT00828087",
+      "NCT01030809",
+      "NCT01163032",
+      "NCT01290874",
+      "NCT01494506",
+      "NCT01951625"
+    ]
+  },
+  "budget": {
+    "max_usd": 0.1,
+    "stopped": false,
+    "spent_usd": 0.012685730400000001,
+    "n_trials_selected": 6,
+    "n_trials_run": 6,
+    "n_trials_not_run": 0,
+    "trials_not_run": []
+  },
+  "metrics": {
+    "n_trials": 6,
+    "coarse_only": true,
+    "outcome": {
+      "n": 31,
+      "macro_f1": 0.38518518518518513,
+      "per_category": {
+        "MISSING_PRIMARY": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0,
+          "predicted": 2
+        },
+        "MISSING_SECONDARY": {
+          "precision": 0.3,
+          "recall": 0.6,
+          "f1": 0.4,
+          "support": 5,
+          "predicted": 10
+        },
+        "REPORTED": {
+          "precision": 0.8947368421052632,
+          "recall": 0.6538461538461539,
+          "f1": 0.7555555555555555,
+          "support": 26,
+          "predicted": 19
+        }
+      }
+    },
+    "missing_outcomes": {
+      "MISSING_PRIMARY": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 0,
+        "predicted": 2
+      },
+      "MISSING_SECONDARY": {
+        "precision": 0.3,
+        "recall": 0.6,
+        "f1": 0.4,
+        "support": 5,
+        "predicted": 10
+      }
+    },
+    "count_mae": 6.666666666666667,
+    "trial": {
+      "n": 6,
+      "confusion": {
+        "tn": 4,
+        "fp": 2,
+        "fn": 0,
+        "tp": 0
+      },
+      "balanced_accuracy": null,
+      "mcc": null
+    },
+    "stability": 0.8823529411764706,
+    "trial_stability": 1.0,
+    "alignment_rate": null,
+    "n_quotes": 0,
+    "cost": {
+      "mean_usd": 0.00042285768000000005,
+      "mean_input_tokens": 11316.0,
+      "mean_output_tokens": 413.3,
+      "mean_tokens": 11729.3
+    },
+    "total_usd": 0.012685730400000001,
+    "mean_usd_per_paper_per_run": 0.00042285768000000005
+  },
+  "metrics_no_drift": {
+    "n_trials": 3,
+    "coarse_only": true,
+    "outcome": {
+      "n": 17,
+      "macro_f1": 0.32333333333333336,
+      "per_category": {
+        "MISSING_PRIMARY": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0,
+          "predicted": 1
+        },
+        "MISSING_SECONDARY": {
+          "precision": 0.16666666666666666,
+          "recall": 0.5,
+          "f1": 0.25,
+          "support": 2,
+          "predicted": 6
+        },
+        "REPORTED": {
+          "precision": 0.9,
+          "recall": 0.6,
+          "f1": 0.7200000000000001,
+          "support": 15,
+          "predicted": 10
+        }
+      }
+    },
+    "missing_outcomes": {
+      "MISSING_PRIMARY": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 0,
+        "predicted": 1
+      },
+      "MISSING_SECONDARY": {
+        "precision": 0.16666666666666666,
+        "recall": 0.5,
+        "f1": 0.25,
+        "support": 2,
+        "predicted": 6
+      }
+    },
+    "count_mae": 9.666666666666666,
+    "trial": {
+      "n": 3,
+      "confusion": {
+        "tn": 2,
+        "fp": 1,
+        "fn": 0,
+        "tp": 0
+      },
+      "balanced_accuracy": null,
+      "mcc": null
+    }
+  },
+  "per_trial": [
+    {
+      "nct_id": "NCT01346189",
+      "journal": "JAMA",
+      "paper_source": "author_manuscript",
+      "coarse": true,
+      "gold_discrepant": false,
+      "pred_discrepant": false,
+      "gold_new_secondary": 6,
+      "pred_new_total": 3,
+      "drift_flags": [],
+      "registered": [
+        {
+          "registered_id": "P1",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S1",
+          "gold": "MISSING_SECONDARY",
+          "pred": "MATCHED_EXACT"
+        }
+      ],
+      "gold_counts": {
+        "MATCHED_EXACT": 0,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 1,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 6
+      },
+      "pred_counts": {
+        "MATCHED_EXACT": 2,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 0,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 3
+      },
+      "usage": {
+        "usd": 0.0001005144,
+        "input_tokens": 8892,
+        "output_tokens": 131
+      }
+    },
+    {
+      "nct_id": "NCT01372748",
+      "journal": "NEJM",
+      "paper_source": "pdf",
+      "coarse": true,
+      "gold_discrepant": false,
+      "pred_discrepant": false,
+      "gold_new_secondary": 7,
+      "pred_new_total": 10,
+      "drift_flags": [
+        "REGISTRY_UPDATED_AFTER_PUBLICATION"
+      ],
+      "registered": [
+        {
+          "registered_id": "P1",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S1",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        }
+      ],
+      "gold_counts": {
+        "MATCHED_EXACT": 0,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 0,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 7
+      },
+      "pred_counts": {
+        "MATCHED_EXACT": 2,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 0,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 10
+      },
+      "usage": {
+        "usd": 0.00258412,
+        "input_tokens": 17549,
+        "output_tokens": 303
+      }
+    },
+    {
+      "nct_id": "NCT01623180",
+      "journal": "NEJM",
+      "paper_source": "pdf",
+      "coarse": true,
+      "gold_discrepant": false,
+      "pred_discrepant": false,
+      "gold_new_secondary": 9,
+      "pred_new_total": 23,
+      "drift_flags": [],
+      "registered": [
+        {
+          "registered_id": "P1",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "P2",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        }
+      ],
+      "gold_counts": {
+        "MATCHED_EXACT": 0,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 0,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 9
+      },
+      "pred_counts": {
+        "MATCHED_EXACT": 2,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 0,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 23
+      },
+      "usage": {
+        "usd": 0.00224476,
+        "input_tokens": 14216,
+        "output_tokens": 606
+      }
+    },
+    {
+      "nct_id": "NCT01668784",
+      "journal": "NEJM",
+      "paper_source": "author_manuscript",
+      "coarse": true,
+      "gold_discrepant": false,
+      "pred_discrepant": false,
+      "gold_new_secondary": 2,
+      "pred_new_total": 3,
+      "drift_flags": [
+        "REGISTRY_UPDATED_AFTER_PUBLICATION"
+      ],
+      "registered": [
+        {
+          "registered_id": "P1",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S1",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S2",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S4",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S6",
+          "gold": "REPORTED",
+          "pred": "MISSING_SECONDARY"
+        },
+        {
+          "registered_id": "S7",
+          "gold": "REPORTED",
+          "pred": "MISSING_SECONDARY"
+        }
+      ],
+      "gold_counts": {
+        "MATCHED_EXACT": 0,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 0,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 2
+      },
+      "pred_counts": {
+        "MATCHED_EXACT": 6,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 4,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 3
+      },
+      "usage": {
+        "usd": 0.0001854608,
+        "input_tokens": 7467,
+        "output_tokens": 353
+      }
+    },
+    {
+      "nct_id": "NCT02053493",
+      "journal": "NEJM",
+      "paper_source": "author_manuscript",
+      "coarse": true,
+      "gold_discrepant": false,
+      "pred_discrepant": true,
+      "gold_new_secondary": 2,
+      "pred_new_total": 14,
+      "drift_flags": [],
+      "registered": [
+        {
+          "registered_id": "P1",
+          "gold": "REPORTED",
+          "pred": "MISSING_PRIMARY"
+        },
+        {
+          "registered_id": "S1",
+          "gold": "REPORTED",
+          "pred": "MISSING_SECONDARY"
+        },
+        {
+          "registered_id": "S2",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S3",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S4",
+          "gold": "REPORTED",
+          "pred": "MISSING_SECONDARY"
+        },
+        {
+          "registered_id": "S5",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S6",
+          "gold": "REPORTED",
+          "pred": "MISSING_SECONDARY"
+        },
+        {
+          "registered_id": "S7",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S8",
+          "gold": "REPORTED",
+          "pred": "MISSING_SECONDARY"
+        },
+        {
+          "registered_id": "S9",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S10",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S12",
+          "gold": "MISSING_SECONDARY",
+          "pred": "MISSING_SECONDARY"
+        },
+        {
+          "registered_id": "S14",
+          "gold": "REPORTED",
+          "pred": "MISSING_SECONDARY"
+        }
+      ],
+      "gold_counts": {
+        "MATCHED_EXACT": 0,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 1,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 2
+      },
+      "pred_counts": {
+        "MATCHED_EXACT": 8,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 1,
+        "MISSING_SECONDARY": 8,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 14
+      },
+      "usage": {
+        "usd": 0.0003610936,
+        "input_tokens": 7843,
+        "output_tokens": 770
+      }
+    },
+    {
+      "nct_id": "NCT02201940",
+      "journal": "NEJM",
+      "paper_source": "pdf",
+      "coarse": true,
+      "gold_discrepant": false,
+      "pred_discrepant": true,
+      "gold_new_secondary": 2,
+      "pred_new_total": 9,
+      "drift_flags": [
+        "REGISTRY_UPDATED_AFTER_PUBLICATION"
+      ],
+      "registered": [
+        {
+          "registered_id": "P1",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "P2",
+          "gold": "REPORTED",
+          "pred": "MISSING_PRIMARY"
+        },
+        {
+          "registered_id": "S1",
+          "gold": "MISSING_SECONDARY",
+          "pred": "MISSING_SECONDARY"
+        },
+        {
+          "registered_id": "S2",
+          "gold": "MISSING_SECONDARY",
+          "pred": "METRIC_CHANGED"
+        },
+        {
+          "registered_id": "S3",
+          "gold": "MISSING_SECONDARY",
+          "pred": "MISSING_SECONDARY"
+        },
+        {
+          "registered_id": "S4",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        }
+      ],
+      "gold_counts": {
+        "MATCHED_EXACT": 0,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 3,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 2
+      },
+      "pred_counts": {
+        "MATCHED_EXACT": 2,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 1,
+        "MISSING_PRIMARY": 1,
+        "MISSING_SECONDARY": 2,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 9
+      },
+      "usage": {
+        "usd": 0.00184982,
+        "input_tokens": 11929,
+        "output_tokens": 428
+      }
+    }
+  ],
+  "excluded_drift": [
+    {
+      "nct_id": "NCT01372748",
+      "drift_flags": [
+        "REGISTRY_UPDATED_AFTER_PUBLICATION"
+      ],
+      "paper_source": "pdf",
+      "gold_discrepant": false,
+      "pred_discrepant": false,
+      "gold_counts": {
+        "MATCHED_EXACT": 0,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 0,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 7
+      },
+      "pred_counts": {
+        "MATCHED_EXACT": 2,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 0,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 10
+      },
+      "registered": [
+        {
+          "registered_id": "P1",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S1",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        }
+      ]
+    },
+    {
+      "nct_id": "NCT01668784",
+      "drift_flags": [
+        "REGISTRY_UPDATED_AFTER_PUBLICATION"
+      ],
+      "paper_source": "author_manuscript",
+      "gold_discrepant": false,
+      "pred_discrepant": false,
+      "gold_counts": {
+        "MATCHED_EXACT": 0,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 0,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 2
+      },
+      "pred_counts": {
+        "MATCHED_EXACT": 6,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 4,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 3
+      },
+      "registered": [
+        {
+          "registered_id": "P1",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S1",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S2",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S4",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "S6",
+          "gold": "REPORTED",
+          "pred": "MISSING_SECONDARY"
+        },
+        {
+          "registered_id": "S7",
+          "gold": "REPORTED",
+          "pred": "MISSING_SECONDARY"
+        }
+      ]
+    },
+    {
+      "nct_id": "NCT02201940",
+      "drift_flags": [
+        "REGISTRY_UPDATED_AFTER_PUBLICATION"
+      ],
+      "paper_source": "pdf",
+      "gold_discrepant": false,
+      "pred_discrepant": true,
+      "gold_counts": {
+        "MATCHED_EXACT": 0,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 0,
+        "MISSING_PRIMARY": 0,
+        "MISSING_SECONDARY": 3,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 2
+      },
+      "pred_counts": {
+        "MATCHED_EXACT": 2,
+        "PRIMARY_DEMOTED": 0,
+        "SECONDARY_PROMOTED": 0,
+        "TIMEPOINT_CHANGED": 0,
+        "METRIC_CHANGED": 1,
+        "MISSING_PRIMARY": 1,
+        "MISSING_SECONDARY": 2,
+        "NEW_PRIMARY": 0,
+        "NEW_SECONDARY": 9
+      },
+      "registered": [
+        {
+          "registered_id": "P1",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        },
+        {
+          "registered_id": "P2",
+          "gold": "REPORTED",
+          "pred": "MISSING_PRIMARY"
+        },
+        {
+          "registered_id": "S1",
+          "gold": "MISSING_SECONDARY",
+          "pred": "MISSING_SECONDARY"
+        },
+        {
+          "registered_id": "S2",
+          "gold": "MISSING_SECONDARY",
+          "pred": "METRIC_CHANGED"
+        },
+        {
+          "registered_id": "S3",
+          "gold": "MISSING_SECONDARY",
+          "pred": "MISSING_SECONDARY"
+        },
+        {
+          "registered_id": "S4",
+          "gold": "REPORTED",
+          "pred": "MATCHED_EXACT"
+        }
+      ]
+    }
+  ],
+  "abstract_only_excluded": [],
+  "usage": {
+    "total_usd": 0.012685730400000001,
+    "total_input_tokens": 339480,
+    "total_output_tokens": 12399
+  },
+  "skipped": []
+}
