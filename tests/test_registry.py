@@ -788,3 +788,36 @@ def test_retrospectively_registered_trial_that_started_before_the_paper_is_kept(
         search,
     )
     assert result.nct_id == "NCT00000004"
+
+
+def test_transient_upstream_overload_is_retried_with_backoff(monkeypatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr("trialguard.registry.time.sleep", sleeps.append)
+    monkeypatch.setattr("trialguard.registry.TRANSIENT_RETRY_DELAYS", (2.0, 5.0))
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            return httpx.Response(503 if calls["n"] == 1 else 502)
+        return httpx.Response(200, json=load(MANIFEST["studies"]["NCT03876145"]))
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        record = fetch_registry("NCT03876145", client, None)
+    assert record.nct_id == "NCT03876145"
+    assert calls["n"] == 3
+    assert sleeps == [2.0, 5.0]
+
+
+def test_persistent_upstream_overload_still_fails(monkeypatch) -> None:
+    monkeypatch.setattr("trialguard.registry.time.sleep", lambda _s: None)
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(503)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            fetch_registry("NCT03876145", client, None)
+    assert calls["n"] == 3
