@@ -1,3 +1,14 @@
+---
+title: TrialGuard
+emoji: 🔬
+colorFrom: blue
+colorTo: gray
+sdk: docker
+app_port: 7860
+license: mit
+short_description: Deterministic audits of clinical-trial outcome switching
+---
+
 # TrialGuard
 
 Deterministic audits for clinical-trial **outcome switching**: does a published trial report the outcomes it pre-registered on ClinicalTrials.gov?
