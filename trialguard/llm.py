@@ -11,8 +11,8 @@ import httpx
 
 from .models import Usage
 
-DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
 DEFAULT_USD_PER_MTOK_IN = 0.30
 DEFAULT_USD_PER_MTOK_OUT = 2.50
 
@@ -63,14 +63,8 @@ class OpenAICompatibleClient:
             "TRIALGUARD_LLM_USD_PER_MTOK_OUT", DEFAULT_USD_PER_MTOK_OUT, usd_per_mtok_out
         )
         if reasoning_effort is None:
-            env_effort = os.getenv("TRIALGUARD_LLM_REASONING_EFFORT")
-            if env_effort is not None:
-                reasoning_effort = env_effort
-            elif "gemini-2.5-flash" in self.model:
-                reasoning_effort = "none"
-            else:
-                reasoning_effort = ""
-        self.reasoning_effort = reasoning_effort or ""
+            reasoning_effort = os.getenv("TRIALGUARD_LLM_REASONING_EFFORT", "none")
+        self.reasoning_effort = reasoning_effort
 
     def __enter__(self) -> "OpenAICompatibleClient":
         return self
@@ -112,9 +106,10 @@ class OpenAICompatibleClient:
             raise LLMError(f"LLM request failed: {exc}") from exc
 
         if response.status_code >= 400:
-            body = response.text[:_ERROR_BODY_LIMIT]
+            body = response.text
             if self._api_key:
                 body = body.replace(self._api_key, "***")
+            body = body[:_ERROR_BODY_LIMIT]
             raise LLMError(
                 f"LLM request failed with HTTP {response.status_code}: {body}"
             )
@@ -131,14 +126,13 @@ class OpenAICompatibleClient:
             usage_raw = {}
         input_tokens = int(usage_raw.get("prompt_tokens") or 0)
         output_tokens = int(usage_raw.get("completion_tokens") or 0)
-        usage = Usage(
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            usd=(
+        usd = _reported_cost(usage_raw.get("cost"))
+        if usd is None:
+            usd = (
                 input_tokens / 1_000_000 * self.usd_per_mtok_in
                 + output_tokens / 1_000_000 * self.usd_per_mtok_out
-            ),
-        )
+            )
+        usage = Usage(input_tokens=input_tokens, output_tokens=output_tokens, usd=usd)
 
         try:
             choice = data["choices"][0]
@@ -180,7 +174,7 @@ def _parse_content(content: Any) -> dict:
         return content
     if isinstance(content, list):
         content = "".join(
-            part.get("text", "") for part in content if isinstance(part, dict)
+            part.get("text") or "" for part in content if isinstance(part, dict)
         )
     if not isinstance(content, str):
         raise ValueError("LLM message content was not text")
@@ -192,6 +186,13 @@ def _parse_content(content: Any) -> dict:
     if not isinstance(parsed, dict):
         raise ValueError("LLM message content was not a JSON object")
     return parsed
+
+
+def _reported_cost(raw: Any) -> float | None:
+    """OpenRouter bills the real price in usage.cost; prefer it over list prices."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    return float(raw)
 
 
 def _env_float(name: str, default: float, explicit: float | None) -> float:

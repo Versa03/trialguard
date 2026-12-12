@@ -8,8 +8,9 @@ import unicodedata
 from rapidfuzz import fuzz
 
 ALIGNMENT_THRESHOLD = 92.0
-MIN_QUOTE_CHARS = 20
-MIN_QUOTE_WORDS = 4
+MIN_QUOTE_CHARS = 15
+MIN_QUOTE_WORDS = 3
+_WORD = re.compile(r"\w+")
 
 _DASH_TRANSLATION = {
     "\u2010": "-",
@@ -61,6 +62,13 @@ def _is_word_char(ch: str) -> bool:
 
 
 def _snap_to_word_boundaries(paper_norm: str, start: int, end: int) -> tuple[int, int]:
+    """Trim boundary spaces/punctuation, then extend only a word cut mid-way."""
+    while start < end and not _is_word_char(paper_norm[start]):
+        start += 1
+    while end > start and not _is_word_char(paper_norm[end - 1]):
+        end -= 1
+    if start == end:
+        return start, end
     while start > 0 and _is_word_char(paper_norm[start - 1]):
         start -= 1
     while end < len(paper_norm) and _is_word_char(paper_norm[end]):
@@ -73,7 +81,7 @@ def align_quote(paper_norm: str, quote: str) -> tuple[float, int | None, int | N
     quote_norm = normalize_for_alignment(quote)
     if not quote_norm or not paper_norm:
         return 0.0, None, None
-    if len(quote_norm) < MIN_QUOTE_CHARS or len(quote_norm.split()) < MIN_QUOTE_WORDS:
+    if len(quote_norm) < MIN_QUOTE_CHARS or len(_WORD.findall(quote_norm)) < MIN_QUOTE_WORDS:
         return 0.0, None, None
     if len(quote_norm) > len(paper_norm):
         return 0.0, None, None
@@ -86,7 +94,9 @@ def align_quote(paper_norm: str, quote: str) -> tuple[float, int | None, int | N
     score = float(alignment.score)
     if score < ALIGNMENT_THRESHOLD:
         return score, None, None
-    snapped = _snap_to_word_boundaries(
+    start, end = _snap_to_word_boundaries(
         paper_norm, int(alignment.dest_start), int(alignment.dest_end)
     )
-    return score, snapped[0], snapped[1]
+    if start == end:
+        return score, None, None
+    return score, start, end
