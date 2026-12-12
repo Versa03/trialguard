@@ -12,7 +12,7 @@ import re
 import unicodedata
 from functools import lru_cache
 from importlib import resources
-from typing import Any
+from typing import Any, Iterable
 
 from trialguard.models import (
     AlignedOutcome,
@@ -697,6 +697,24 @@ def _is_generic_measure(measure: str) -> bool:
     return bool(tokens) and tokens <= _GENERIC_MEASURE
 
 
+def trial_acronym_definitions(outcomes: Iterable[RegisteredOutcome]) -> dict[str, str]:
+    """Acronym -> long form defined anywhere in a trial's registered outcomes.
+
+    The registry usually spells a term out once ("ovarian hyper stimulation
+    syndrome (OHSS) rate") while the paper only ever says "OHSS rate". Building
+    the definitions per trial lets the reported side expand those acronyms even
+    though its own text carries no definition. Registry text never reaches the
+    extraction prompt; this dict is only used by pure-Python canonicalisation.
+    """
+    definitions: dict[str, str] = {}
+    for outcome in outcomes:
+        for acronym, long_form in _inline_acronym_definitions(
+            outcome.measure, outcome.description
+        ).items():
+            definitions.setdefault(acronym, long_form)
+    return definitions
+
+
 def canonicalize_registered(o: RegisteredOutcome) -> tuple[CanonicalOutcome, ...]:
     measure = o.measure.strip()
     description = o.description.strip()
@@ -728,10 +746,17 @@ def canonicalize_registered(o: RegisteredOutcome) -> tuple[CanonicalOutcome, ...
     )
 
 
-def canonicalize_reported(o: AlignedOutcome, index: int) -> CanonicalOutcome:
+def canonicalize_reported(
+    o: AlignedOutcome,
+    index: int,
+    definitions: dict[str, str] | None = None,
+) -> CanonicalOutcome:
     measure = o.outcome.measure.strip()
-    definitions = _inline_acronym_definitions(measure, o.outcome.quote or "")
-    text = _canonical_text(_expand_inline_acronyms(measure, definitions))
+    # Trial-level registry definitions apply, but the outcome's own definition
+    # wins: a paper that spells an acronym out differently keeps its meaning.
+    own = _inline_acronym_definitions(measure, o.outcome.quote or "")
+    merged = {**(definitions or {}), **own}
+    text = _canonical_text(_expand_inline_acronyms(measure, merged))
     is_composite, components = _composite(
         measure=measure,
         description="",

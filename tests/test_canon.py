@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from trialguard.canon import (
@@ -13,6 +16,7 @@ from trialguard.canon import (
     is_component_of,
     metric_class,
     timepoint_days,
+    trial_acronym_definitions,
 )
 from trialguard.models import (
     AlignedOutcome,
@@ -21,6 +25,9 @@ from trialguard.models import (
     MetricClass,
     RegisteredOutcome,
 )
+from trialguard.registry import parse_study
+
+REGISTRY_FIXTURES = Path(__file__).parent / "fixtures" / "registry"
 
 EQUIVALENT_PAIRS = [
     ("MACE", "major adverse cardiovascular events"),
@@ -334,6 +341,7 @@ def reported(
     metric: str | None = None,
     timepoint: str | None = None,
     quote: str = "q",
+    definitions: dict[str, str] | None = None,
 ) -> CanonicalOutcome:
     aligned = AlignedOutcome(
         outcome=ExtractedOutcome(
@@ -347,7 +355,7 @@ def reported(
         quote_score=99.0,
         quote_start=0,
     )
-    return canonicalize_reported(aligned, index)
+    return canonicalize_reported(aligned, index, definitions)
 
 
 @pytest.mark.parametrize(("left", "right"), EQUIVALENT_PAIRS)
@@ -887,3 +895,35 @@ def test_hyphenated_curated_acronym_still_matches_itself() -> None:
 def test_long_form_containing_its_own_acronym_is_not_expanded() -> None:
     reg = _registered_with("HIV Infection Value (HIV)", "")
     assert "infection value infection value" not in reg.text
+
+
+def _nct03876145():
+    return parse_study(
+        json.loads((REGISTRY_FIXTURES / "ctgov_NCT03876145.json").read_text(encoding="utf-8")),
+        None,
+    )
+
+
+def test_registry_defined_acronym_expands_a_bare_reported_outcome() -> None:
+    # NCT03876145 registers "ovarian hyper stimulation syndrome (OHSS) rate"
+    # but the paper reports only "OHSS rate".
+    definitions = trial_acronym_definitions(_nct03876145().outcomes)
+    assert definitions["OHSS"] == "ovarian hyper stimulation syndrome"
+    item = reported("OHSS rate", definitions=definitions)
+    assert item.text == "ovarian hyper stimulation syndrome rate"
+    assert reported("OHSS rate").text == "ohss rate"
+
+
+def test_registry_defined_acronym_does_not_override_a_curated_synonym() -> None:
+    definitions = trial_acronym_definitions(
+        [RegisteredOutcome(id="S1", role="secondary", measure="Brachial pressure (BP) reading")]
+    )
+    assert definitions == {}
+    assert reported("BP", definitions=definitions).text == "blood pressure"
+
+
+def test_a_reported_outcome_keeps_its_own_definition_of_a_registry_acronym() -> None:
+    definitions = {"OHSS": "ovarian hyper stimulation syndrome"}
+    item = reported("Ovarian hyper stimulation severity (OHSS) rate", definitions=definitions)
+    assert "severity" in item.tokens
+    assert "syndrome" not in item.tokens

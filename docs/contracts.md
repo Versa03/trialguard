@@ -47,7 +47,9 @@ Temperature 0, thinking off, at most 1 retry on schema failure. Tests use a fake
 
 ```python
 def canonicalize_registered(o: RegisteredOutcome) -> tuple[CanonicalOutcome, ...]  # one per timepoint
-def canonicalize_reported(o: AlignedOutcome, index: int) -> CanonicalOutcome       # source_id = f"R{index}"
+def trial_acronym_definitions(outcomes: Iterable[RegisteredOutcome]) -> dict[str, str]  # trial-wide "Long Form (ACR)"
+def canonicalize_reported(o: AlignedOutcome, index: int,
+                          definitions: dict[str, str] | None = None) -> CanonicalOutcome  # source_id = f"R{index}"
 def timepoint_days(text: str) -> list[int]
 def metric_class(text: str) -> MetricClass
 def conflict(a: CanonicalOutcome, b: CanonicalOutcome) -> str | None               # rule name that vetoes the pair

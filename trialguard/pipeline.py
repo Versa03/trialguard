@@ -104,8 +104,11 @@ def audit(
     # alignment rate is measurable. `positions[j]` maps a verdict index back into `extracted`.
     positions = [i for i, o in enumerate(extracted) if o.aligned]
 
+    definitions = canon.trial_acronym_definitions(registry.outcomes)
     registered = [c for o in registry.outcomes for c in canon.canonicalize_registered(o)]
-    canonical_reported = [canon.canonicalize_reported(extracted[i], i) for i in positions]
+    canonical_reported = [
+        canon.canonicalize_reported(extracted[i], i, definitions) for i in positions
+    ]
     decisions = tuple(
         d.model_copy(
             update={

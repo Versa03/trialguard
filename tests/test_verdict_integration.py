@@ -1,11 +1,16 @@
+import json
 import os
+from pathlib import Path
 
 import pytest
 
 from trialguard import canon, verdict
 from trialguard.models import AlignedOutcome, Category, ExtractedOutcome, RegisteredOutcome
+from trialguard.registry import parse_study
 
 needs_model = pytest.mark.skipif(not os.environ.get("TRIALGUARD_EMBED_TESTS"), reason="loads the ONNX model")
+
+REGISTRY_FIXTURES = Path(__file__).parent / "fixtures" / "registry"
 
 
 def registered(measure, role="primary", time_frame="", sid=None):
@@ -13,9 +18,9 @@ def registered(measure, role="primary", time_frame="", sid=None):
     return list(canon.canonicalize_registered(RegisteredOutcome(id=sid, role=role, measure=measure, time_frame=time_frame)))
 
 
-def reported(measure, index=0, role="unspecified", timepoint=None, metric=None):
+def reported(measure, index=0, role="unspecified", timepoint=None, metric=None, definitions=None):
     outcome = ExtractedOutcome(measure=measure, reported_role=role, timepoint_raw=timepoint, metric=metric, quote="q", section="results")
-    return canon.canonicalize_reported(AlignedOutcome(outcome=outcome, quote_score=100), index)
+    return canon.canonicalize_reported(AlignedOutcome(outcome=outcome, quote_score=100), index, definitions)
 
 
 @pytest.fixture(scope="module")
@@ -364,3 +369,24 @@ def test_a_copy_whose_metric_contradicts_the_registry_does_not_lend_its_role(emb
     reps = [reported("stroke", 0), reported("time to first stroke", 1, "secondary", metric="time to event")]
     decisions = verdict.decide(registered("Proportion of patients with stroke"), reps, embedder)
     assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
+
+
+@needs_model
+def test_a_registry_defined_acronym_matches_the_papers_bare_acronym(embedder):
+    # NCT03876145 S1 is "ovarian hyper stimulation syndrome (OHSS) rate" and the
+    # paper says only "OHSS rate"; the trial-level definitions expand it, so the
+    # lookalike "duration of ovarian stimulation" no longer wins S1.
+    registry = parse_study(
+        json.loads((REGISTRY_FIXTURES / "ctgov_NCT03876145.json").read_text(encoding="utf-8")),
+        None,
+    )
+    definitions = canon.trial_acronym_definitions(registry.outcomes)
+    regs = [c for o in registry.outcomes for c in canon.canonicalize_registered(o)]
+    reps = [
+        reported("OHSS rate", 0, "secondary", definitions=definitions),
+        reported("duration of ovarian stimulation", 1, "secondary", definitions=definitions),
+    ]
+    decisions = verdict.decide(regs, reps, embedder)
+    ohss = next(d for d in decisions if d.registered_id == "S1")
+    assert (ohss.reported_index, ohss.category) == (0, Category.MATCHED_EXACT)
+    assert [d.category for d in decisions if d.reported_index == 1] == [Category.NEW_SECONDARY]
