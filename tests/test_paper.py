@@ -873,10 +873,13 @@ def test_paper_parse_error_reason_reaches_the_api_message():
 
 
 def test_fetch_oa_paper_retries_a_transient_overload(monkeypatch):
-    monkeypatch.setattr("trialguard.paper.time.sleep", lambda _s: None)
+    sleeps: list[float] = []
+    monkeypatch.setattr("trialguard.paper.time.sleep", sleeps.append)
     calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if "europepmc" not in str(request.url):
+            return httpx.Response(404)  # no NCBI fallback to hide a missing retry
         calls.append(request)
         if len(calls) == 1:
             return httpx.Response(503)
@@ -884,7 +887,9 @@ def test_fetch_oa_paper_retries_a_transient_overload(monkeypatch):
 
     paper = fetch_oa_paper("PMC4700047", _client(handler))
     assert paper is not None
+    assert paper.source == "oa_xml"
     assert len(calls) == 2
+    assert len(sleeps) == 1
 
 
 def test_fetch_oa_paper_does_not_retry_the_author_manuscript_500(monkeypatch):

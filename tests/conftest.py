@@ -18,4 +18,4 @@ def _no_upstream_backoff(monkeypatch):
     import trialguard.registry
 
     for module in (trialguard.paper, trialguard.registry):
-        monkeypatch.setattr(module, "TRANSIENT_RETRY_DELAYS", (0.0, 0.0))
+        monkeypatch.setattr(module, "TRANSIENT_RETRY_DELAYS", (0.0, 0.0), raising=False)
