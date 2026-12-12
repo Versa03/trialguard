@@ -258,9 +258,17 @@ def _inline_long_form(before: str, acronym: str) -> str | None:
             k -= 1
         else:
             return None
-    start = words[chosen[-1]][1]
-    span = before[start : words[-1][2]]
-    if re.search(r"[.!?;]", span):
+    # A long form cannot start or end on a function word: "end of the study
+    # (OS)" must not define OS as "of the study".
+    if (
+        words[chosen[-1]][0].lower() in _ACRONYM_SMALL_WORDS
+        or words[-1][0].lower() in _ACRONYM_SMALL_WORDS
+    ):
+        return None
+    # The span and the gap before "(" must be clause-clean: no sentence or
+    # clause punctuation may sit inside the long form or between its last
+    # word and the parenthesis ("diabetes, insulin (DI)").
+    if re.search(r"[.!?;,:()\[\]]", before[words[chosen[-1]][1] :]):
         return None
     return " ".join(w for w, _, _ in words[chosen[-1] :])
 
@@ -282,13 +290,25 @@ def _inline_acronym_definitions(*texts: str) -> dict[str, str]:
 def _expand_inline_acronyms(text: str, definitions: dict[str, str]) -> str:
     """Whole-word, case-sensitive replacement of each defined acronym.
 
-    A "(ACR)" occurrence is the definition site itself: the long form already
-    sits in front of it, so the parenthetical is dropped rather than expanded,
-    which keeps "Units (AAU)" from doubling into "Units Arbitrary ... Units".
+    A "(ACR)" occurrence is dropped only at an actual definition site — where
+    a matching long form sits immediately before it — because the long form
+    already precedes it and expanding would double it ("Units (AAU)" must not
+    become "Units Arbitrary ... Units"). Any other "(ACR)" is a use of an
+    acronym defined elsewhere in the outcome's own text, so it expands to the
+    long form: "Survival (PFS)" becomes "Survival (progression free
+    survival)", keeping qualifier vetoes like overall-vs-progression-free
+    survival intact.
     """
     for acronym in sorted(definitions, key=len, reverse=True):
         long_form = definitions[acronym]
-        text = re.sub(r"\(\s*" + re.escape(acronym) + r"\s*\)", " ", text)
+        paren = re.compile(r"\(\s*" + re.escape(acronym) + r"\s*\)")
+
+        def replace(match: re.Match[str]) -> str:
+            if _inline_long_form(text[: match.start()], acronym) is not None:
+                return " "
+            return f" ({long_form}) "
+
+        text = paren.sub(replace, text)
         text = re.sub(
             r"(?<![A-Za-z0-9])" + re.escape(acronym) + r"(?![A-Za-z0-9])",
             lambda _match, lf=long_form: lf,

@@ -763,6 +763,91 @@ def test_inline_acronym_definitions_do_not_leak_across_outcomes() -> None:
     assert "modified" not in bare.tokens
 
 
+@pytest.mark.parametrize(
+    ("measure", "description", "reported_text", "rule"),
+    [
+        (
+            "Survival (PFS)",
+            "Measured as progression-free survival (PFS) at 12 months.",
+            "Overall survival",
+            "overall_vs_progression_free_survival",
+        ),
+        (
+            "Blood pressure (SBP)",
+            "Systolic blood pressure (SBP) was measured at baseline.",
+            "Diastolic blood pressure",
+            "systolic_vs_diastolic",
+        ),
+        (
+            "Cholesterol (LDL)",
+            "Low-density lipoprotein (LDL) cholesterol was measured.",
+            "HDL cholesterol",
+            "ldl_vs_hdl_cholesterol",
+        ),
+        (
+            "Glucose (FPG)",
+            "Fasting plasma glucose (FPG) was measured.",
+            "Postprandial glucose",
+            "fasting_vs_postprandial_glucose",
+        ),
+    ],
+)
+def test_parenthetical_acronym_use_in_measure_keeps_conflict_veto(
+    measure: str, description: str, reported_text: str, rule: str
+) -> None:
+    # The acronym is defined in the description; "(ACR)" in the measure is a
+    # use, not a definition site, so the qualifier must survive expansion.
+    reg = canonicalize_registered(
+        RegisteredOutcome(
+            id="P1",
+            role="primary",
+            measure=measure,
+            description=description,
+            time_frame="12 months",
+        )
+    )[0]
+    rep = reported(reported_text)
+    assert conflict(reg, rep) == rule
+    assert conflict(rep, reg) == rule
+
+
+def test_parenthetical_acronym_use_in_reported_quote_keeps_conflict_veto() -> None:
+    reg = registered("Overall survival")
+    rep = reported(
+        "Survival (PFS)",
+        quote="Progression-free survival (PFS) was 8.2 months vs 6.1 months.",
+    )
+    assert conflict(reg, rep) == "overall_vs_progression_free_survival"
+    assert conflict(rep, reg) == "overall_vs_progression_free_survival"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Assessed at the end of the study (OS)",
+        "Assessed at endpoint (AE)",
+        "Measured by protocol (BP)",
+        "Analyzed in the trial (ITT)",
+        "Incidence of cancer in (CI)",
+        "Participants with high odds (WHO)",
+    ],
+)
+def test_inline_acronym_long_form_cannot_edge_on_small_words(text: str) -> None:
+    assert _inline_acronym_definitions(text) == {}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "In patients with diabetes, insulin (DI)",
+        "Secondary: overall survival (SOS)",
+        "Systolic blood pressure. (SBP)",
+    ],
+)
+def test_inline_acronym_long_form_cannot_cross_clause_punctuation(text: str) -> None:
+    assert _inline_acronym_definitions(text) == {}
+
+
 def test_hba1c_parenthetical_still_canonicalizes() -> None:
     item = canonicalize_registered(
         RegisteredOutcome(
