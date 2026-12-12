@@ -1,0 +1,34 @@
+{
+  "protocolSection": {
+    "identificationModule": {
+      "nctId": "NCT00000001",
+      "briefTitle": "A small recorded study"
+    },
+    "referencesModule": {
+      "references": [
+        {"pmid": "11111111", "type": "BACKGROUND", "citation": "Background paper"},
+        {"pmid": "22222222", "type": "RESULT", "citation": "Primary results paper"}
+      ]
+    },
+    "outcomesModule": {
+      "primaryOutcomes": [
+        {
+          "measure": "All-cause mortality",
+          "description": "Death from any cause",
+          "timeFrame": "12 months"
+        },
+        {
+          "measure": "Major adverse cardiovascular events",
+          "description": "Composite endpoint",
+          "timeFrame": "24 months"
+        }
+      ],
+      "secondaryOutcomes": [
+        {
+          "measure": "Hospitalization",
+          "timeFrame": "12 months"
+        }
+      ]
+    }
+  }
+}

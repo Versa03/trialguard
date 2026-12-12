@@ -1,0 +1,16 @@
+{
+  "hitCount": 1,
+  "resultList": {
+    "result": [
+      {
+        "pmid": "22222222",
+        "pmcid": "PMC999999",
+        "doi": "10.1000/example",
+        "pubYear": "2019",
+        "firstPublicationDate": "2019-11-01",
+        "journalInfo": {"journal": {"title": "Trials"}},
+        "isOpenAccess": "Y"
+      }
+    ]
+  }
+}
