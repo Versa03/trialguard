@@ -1,6 +1,8 @@
 import csv
 import json
+import re
 from pathlib import Path
+from urllib.parse import unquote_to_bytes
 
 import httpx
 import pytest
@@ -667,6 +669,52 @@ def test_fetch_compare_is_idempotent_and_records_unavailable(tmp_path: Path) -> 
     refreshed = fc.fetch_compare(tmp_path, client, refresh=True)
     assert refreshed.downloaded == ["1"]
     assert len(calls) > first_calls
+
+
+def test_fetch_compare_strips_contact_fields_from_master_json(tmp_path: Path) -> None:
+    callback = (
+        'Tabletop.singleton.loadSheet({"feed": {'
+        '"author": [{"name": {"$t": "someone"}, '
+        '"email": {"$t": "someone@example.com"}}], '
+        '"entry": [{"gsx$studyid": {"$t": "1"}, '
+        '"content": {"$t": "https://docs.google.com/open?authuser=someone%40example.com&id=x"}, '
+        '"gsx$linktoassessment": '
+        '{"$t": "https://docs.google.com/spreadsheets/d/private/edit'
+        '?authuser=someone%40example.com#gid=42"}}]}})'
+    )
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(401, text="private")
+            if "/private/" in str(request.url)
+            else httpx.Response(200, text=callback)
+        )
+    )
+    fc.fetch_compare(tmp_path, client)
+    saved = json.loads((tmp_path / "master.json").read_text(encoding="utf-8"))
+    assert "author" not in saved["feed"]
+    assert "email" not in json.dumps(saved)
+    assert "someone@example.com" not in json.dumps(saved)
+    assert "someone%40example.com" not in json.dumps(saved)
+    unavailable = (tmp_path / fc.UNAVAILABLE_NAME).read_text(encoding="utf-8")
+    assert "authuser" not in unavailable
+    assert "someone" not in unavailable
+    link = saved["feed"]["entry"][0]["gsx$linktoassessment"]["$t"]
+    assert fc.sheet_target(link) == ("private", "42")
+
+
+# --- committed-data hygiene ----------------------------------------------
+
+_BENCH_ROOT = Path(__file__).resolve().parents[1] / "bench"
+_EMAIL_SHAPED = re.compile(rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def test_no_committed_bench_file_contains_an_email_address() -> None:
+    offenders = [
+        str(path.relative_to(_BENCH_ROOT))
+        for path in sorted(_BENCH_ROOT.rglob("*"))
+        if path.is_file() and _EMAIL_SHAPED.search(unquote_to_bytes(path.read_bytes()))
+    ]
+    assert offenders == []
 
 
 # --- regression tests for the review findings ----------------------------

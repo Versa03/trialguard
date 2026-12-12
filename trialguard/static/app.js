@@ -424,9 +424,10 @@ function benchValueHtml(v) {
 function renderBenchmark(data, body) {
   // Render headline metrics generically: flatten one level of nesting into rows.
   const rows = [];
+  const label = (k) => k.replace(/_/g, " ");
   const walk = (obj, prefix) => {
     for (const [k, v] of Object.entries(obj || {})) {
-      const key = prefix ? `${prefix} · ${k}` : k;
+      const key = prefix ? `${prefix} · ${label(k)}` : label(k);
       if (v && typeof v === "object" && !Array.isArray(v)) walk(v, key);
       else rows.push([key, v]);
     }
