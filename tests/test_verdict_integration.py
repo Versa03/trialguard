@@ -381,18 +381,23 @@ class FixedCosine:
         return np.linalg.cholesky(gram + 1e-9 * np.eye(n))
 
 
+NEAR_MISSES = [
+    "complete response", "complete remission", "laboratory test", "time to complete questionnaire", "walking test",
+]
+
+
 @pytest.mark.parametrize("registered_measure", ["Time-trials", "Time-trials (Experimental Group)", "time trial"])
 def test_a_time_trial_matches_a_timed_distance_test(registered_measure):
-    # Before the "time trial" synonym and the arm-label strip, the two measures shared no scoring token, and a
+    # "time" and "time to" are framing, so without a shared concept the two measures share no scoring token and a
     # cosine alone (weight 0.55) cannot reach the 0.58 threshold.
-    trace = verdict.score_matrix(
-        registered(registered_measure), [reported("time to complete 50 m swimming test")], FixedCosine(0.65)
-    )[0][0]
-    assert verdict.matchable(trace)
+    for reported_measure in ("time to complete 50 m swimming test", "time to complete the 100 meter swim"):
+        trace = verdict.score_matrix(registered(registered_measure), [reported(reported_measure)], FixedCosine(0.65))[0][0]
+        assert verdict.matchable(trace)
 
 
-def test_a_time_trial_still_does_not_match_a_time_to_event_outcome():
-    trace = verdict.score_matrix(registered("Time-trials"), [reported("time to first stroke")], FixedCosine(0.65))[0][0]
+@pytest.mark.parametrize("reported_measure", NEAR_MISSES + ["time to first stroke", "time to complete the 6 minute walk test"])
+def test_a_time_trial_does_not_match_other_measures_even_with_a_high_cosine(reported_measure):
+    trace = verdict.score_matrix(registered("Time-trials"), [reported(reported_measure)], FixedCosine(0.85))[0][0]
     assert not verdict.matchable(trace)
 
 
@@ -405,3 +410,10 @@ def test_two_arms_of_one_measure_are_the_same_measure_text():
 def test_a_time_trial_matches_a_timed_distance_test_with_the_real_embedder(embedder):
     assert matches(embedder, "time-trials", "time to complete 50 m swimming test")
     assert matches(embedder, "Time-trials (Placebo Group)", "time to complete 50 m swimming test")
+
+
+@needs_model
+@pytest.mark.parametrize("reported_measure", NEAR_MISSES)
+def test_a_time_trial_does_not_match_a_near_miss_with_the_real_embedder(embedder, reported_measure):
+    assert not matches(embedder, "time-trials", reported_measure)
+    assert not matches(embedder, "Time-trials (Experimental Group)", reported_measure)

@@ -20,12 +20,15 @@ def paper(*tables, source="oa_xml", sections=()):
 
 
 BASELINE_TABLE = (
-    "Table 1 Baseline characteristics of the participants\n\n"
-    "| Variable | Mean (SD) |\n| Age (years) | 22.7 (2.3) |\n| Body weight (kg) | 58.1 (8.9) |\n| Height (cm) | 168.5 (11.8) |"
+    "Table 1 Demographic and anthropometric data at baseline\n\n"
+    "| Variable | Mean (SD) |\n| Age (years) | 31.4 (5.1) |\n| Body weight (kg) | 70.2 (9.6) |\n| Height (cm) | 171.3 (8.8) |"
 )
-# The caption does not say "baseline": a descriptive table is evidence too.
-DESCRIPTIVE_TABLE = "Table 1 Descriptive measures of the variables collected\n\n| Variable | Value |\n| Age (years) | 22.7 |"
-RESULTS_TABLE = "Table 4 Time obtained in the 50 m test by group\n\n| Group | Time |\n| Age | 1 |\n| A | 35.1 |"
+# The caption does not say "baseline": a descriptive table counts only when its rows are participant characteristics.
+DESCRIPTIVE_TABLE = (
+    "Table 1 Descriptive statistics of the collected variables\n\n"
+    "| Variable | Value |\n| Age (years) | 31.4 |\n| Weight (kg) | 70.2 |"
+)
+RESULTS_TABLE = "Table 4 Time in the test by group\n\n| Group | Time |\n| Age | 1 |\n| A | 12.0 |"
 
 
 @pytest.mark.parametrize(
@@ -39,6 +42,8 @@ RESULTS_TABLE = "Table 4 Time obtained in the 50 m test by group\n\n| Group | Ti
         ("Gender", "at enrollment"),
         ("Serum ferritin", "Baseline"),
         ("Hemoglobin at baseline", "Day 0"),
+        ("Blood pressure", "At screening"),
+        ("Date of birth", "From baseline through study completion"),
     ],
 )
 def test_descriptors_are_recognised(measure, time_frame):
@@ -56,6 +61,28 @@ def test_descriptors_are_recognised(measure, time_frame):
         ("Systolic blood pressure", "12 weeks"),
         ("Overall survival", TIME_FRAME),
         ("Time-trials (Experimental Group)", TIME_FRAME),
+        # A later timepoint hidden after a comma or semicolon, behind an "average of" span.
+        ("Systolic blood pressure", "From baseline, an average of 4 months, and at week 12, week 24"),
+        ("Weight", "Baseline; mean of 3 measurements at week 12"),
+        # Standard longitudinal CT.gov time frames are not baseline-only.
+        ("HbA1c", "From baseline through study completion"),
+        ("Systolic blood pressure", "From randomization through study completion, an average of 12 months"),
+        ("HbA1c", "Baseline to endpoint"),
+        ("HbA1c", "Baseline and termination"),
+        ("Weight", "From baseline through study completion"),
+        ("HbA1c", "Baseline until discharge"),
+        ("HbA1c", "Baseline and follow-up"),
+        ("Hemoglobin", "Baseline over 6 months"),
+        ("Hemoglobin", "At baseline and at the end of the trial"),
+        # A bracketed qualifier is part of the measure.
+        ("Body weight (change from baseline)", TIME_FRAME),
+        ("Body weight (change from baseline)", "Baseline"),
+        ("Weight (loss)", TIME_FRAME),
+        ("Weight (at week 12)", TIME_FRAME),
+        ("Serum ferritin (change)", "Baseline"),
+        # Birth weight is something that happens to a newborn, not a participant characteristic.
+        ("Birth weight", "at delivery"),
+        ("Birth weight", ""),
     ],
 )
 def test_real_endpoints_are_not_descriptors(measure, time_frame):
@@ -71,8 +98,14 @@ def test_descriptor_is_reported_when_it_is_a_row_of_a_baseline_table():
     assert descriptors.reported_as_baseline(outcomes, paper(BASELINE_TABLE)) == {"S1", "S2", "S3"}
 
 
-def test_a_descriptive_caption_without_the_word_baseline_counts():
-    assert descriptors.reported_as_baseline([sec("Age")], paper(DESCRIPTIVE_TABLE)) == {"S1"}
+def test_a_descriptive_caption_without_the_word_baseline_counts_when_its_rows_are_characteristics():
+    outcomes = [sec("Age", sid="S1"), sec("Weight", TIME_FRAME, sid="S2")]
+    assert descriptors.reported_as_baseline(outcomes, paper(DESCRIPTIVE_TABLE)) == {"S1", "S2"}
+
+
+def test_a_descriptive_caption_with_a_single_characteristic_row_is_not_enough():
+    table = "Table 1 Descriptive statistics of the collected variables\n\n| Variable | Value |\n| Age | 31.4 |\n| Time | 9 |"
+    assert descriptors.reported_as_baseline([sec("Age")], paper(table)) == set()
 
 
 def test_no_evidence_in_the_paper_keeps_the_outcome_missing():
@@ -85,6 +118,38 @@ def test_a_row_in_a_results_table_is_not_baseline_evidence():
     assert descriptors.reported_as_baseline([sec("Age")], paper(RESULTS_TABLE)) == set()
 
 
+@pytest.mark.parametrize(
+    "caption",
+    [
+        "Table 2 Results for the participants",
+        "Table 3 Characteristics of patients with adverse events",
+        "Table 3 Adverse events in the study population",
+        "Table 4 Multivariable regression model in the sample",
+        "Table 4 Subjects in the descriptive analysis: odds ratios",
+        "Table 5 Change from baseline by group",
+        "Table 5 Baseline-adjusted differences between groups",
+        "Table 6 Participants and outcomes at 12 weeks",
+        "Table 7 Subjects",
+        "Table 8 Descriptive results",
+    ],
+)
+def test_other_kinds_of_table_are_not_baseline_evidence_even_with_a_matching_row(caption):
+    table = f"{caption}\n\n| Variable | Estimate |\n| Age | 0.4 |\n| Sex | 1.2 |\n| Weight | 0.9 |"
+    assert descriptors.reported_as_baseline([sec("Age"), sec("Weight", sid="S2")], paper(table)) == set()
+
+
+def test_a_baseline_table_with_follow_up_columns_is_not_baseline_evidence():
+    table = "Table 2 Characteristics at baseline\n\n| Variable | Baseline | Week 12 |\n| Weight | 70.2 | 68.0 |"
+    assert descriptors.reported_as_baseline([sec("Weight", TIME_FRAME)], paper(table)) == set()
+
+
+def test_the_variable_must_be_a_row_label_not_a_column_header_or_a_cell():
+    table = (
+        "Table 1 Baseline characteristics\n\n| Variable | Age | Sex |\n| Group A | 30 | M |\n| Group B | Age | F |"
+    )
+    assert descriptors.reported_as_baseline([sec("Age"), sec("Sex", sid="S2")], paper(table)) == set()
+
+
 def test_a_longer_row_label_is_a_different_variable():
     table = "Table 1 Baseline characteristics\n\n| Variable | Value |\n| Weight loss (kg) | 3 |"
     assert descriptors.reported_as_baseline([sec("Weight", TIME_FRAME)], paper(table)) == set()
@@ -95,10 +160,22 @@ def test_abstract_only_never_excuses_an_outcome():
 
 
 def test_a_baseline_section_counts_as_evidence():
-    section = PaperSection(name="results", text="Baseline characteristics. The mean age was 22.7 years.")
-    other = PaperSection(name="results", text="Results. The mean age of dropouts was higher.")
+    section = PaperSection(name="results", text="Baseline characteristics.\n\nThe mean age was 31.4 years.")
     assert descriptors.reported_as_baseline([sec("Age")], paper(sections=[section])) == {"S1"}
-    assert descriptors.reported_as_baseline([sec("Age")], paper(sections=[other])) == set()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Results.\n\nBaseline characteristics were similar. The mean age of dropouts was 40 years.",
+        "Baseline characteristics.\n\nThe participants were young.",
+        "Baseline characteristics.\n\nAge loss was 3 years.",
+        "Baseline characteristics.\n\nThe mean age rose by 2 years at week 12.",
+        "Outcomes.\n\nThe mean age was 31.4 years.",
+    ],
+)
+def test_prose_without_a_baseline_statement_of_the_value_is_not_evidence(text):
+    assert descriptors.reported_as_baseline([sec("Age")], paper(sections=[PaperSection(name="results", text=text)])) == set()
 
 
 class ConceptEmbedder:
@@ -118,6 +195,15 @@ def test_verdict_marks_an_unmatched_descriptor_with_evidence_as_baseline_charact
     assert got["S1"].category is Category.BASELINE_CHARACTERISTIC and not got["S1"].major
     assert got["S2"].category is Category.MISSING_SECONDARY
     assert not verdict.is_discrepant(decisions)
+
+
+def test_a_primary_is_never_excused_even_when_a_caller_passes_its_id():
+    decisions = verdict.decide(
+        canonical([sec("Age", TIME_FRAME, role="primary", sid="P1")]), [], ConceptEmbedder(),
+        baseline_reported=frozenset({"P1"}),
+    )
+    assert [d.category for d in decisions] == [Category.MISSING_PRIMARY]
+    assert verdict.is_discrepant(decisions)
 
 
 def test_a_matched_descriptor_keeps_its_normal_verdict():

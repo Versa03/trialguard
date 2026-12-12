@@ -92,6 +92,17 @@ ARM_LABEL = re.compile(
 )
 
 
+# A time trial is a timed effort over a set distance, which a paper words as "time to complete 50 m swimming test".
+# "time" and "time to" are framing, so the two share no scoring token and no embedding could ever match them. One
+# shared concept token joins them, and only when the report names a distance: "time to complete questionnaire",
+# "complete response" or "walking test" share no such token and stay apart.
+TIMED_TRIAL = re.compile(
+    r"\btime trials?\b"
+    r"|\btime to complete(?: the| a| an)? \d+ ?(?:m|km|meters?|metres?|yards?|miles?)\b"
+    r"(?: (?:[a-z]+ ){0,2}(?:test|trial|race))?"
+)
+
+
 class Embedder(Protocol):
     def embed(self, texts: list[str]) -> np.ndarray: ...
 
@@ -108,7 +119,7 @@ def matching_text(text: str) -> str:
 
 def measure_tokens(o: CanonicalOutcome) -> frozenset[str]:
     """Tokens naming what was measured: no framing and no timepoint phrase, numbers that are part of it kept."""
-    return canon._tokens(matching_text(o.text)) - FRAMING_TOKENS
+    return canon._tokens(matching_text(TIMED_TRIAL.sub(" timedtrial ", o.text))) - FRAMING_TOKENS
 
 
 def scoring_tokens(o: CanonicalOutcome) -> frozenset[str]:
@@ -421,7 +432,7 @@ def decide(
                 category=category, major=is_major(category, registered[i].role), registered_id=s,
                 reported_index=j, trace=traces[i][j], absorbed=tuple(absorbed[s]),
             ))
-        elif s in baseline_reported:
+        elif s in baseline_reported and registered[items[0]].role != "primary":
             out.append(Decision(category=Category.BASELINE_CHARACTERISTIC, major=False, registered_id=s))
         elif not suppress_missing:
             role = registered[items[0]].role
