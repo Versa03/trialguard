@@ -186,7 +186,8 @@ def _resolve_paper_nct(result: dict, pmid: str | None, client: httpx.Client) -> 
     """Paper -> NCT: CT.gov AREA[ReferencePMID], then Europe PMC datalinks, then a
     registration-cued NCT in the abstract."""
     if pmid:
-        nct_id = _nct_for_pmid(pmid, client)
+        published, precision = _publication_date_precise(result)
+        nct_id = _nct_for_pmid(pmid, client, published, precision)
         if nct_id:
             return nct_id
         datalink_ncts = _nct_from_datalinks(pmid, client)
@@ -271,16 +272,26 @@ def _normalize_doi(value: str) -> str:
     return v.lower()
 
 
-def _nct_for_pmid(pmid: str, client: httpx.Client) -> str | None:
+def _nct_for_pmid(
+    pmid: str,
+    client: httpx.Client,
+    published: date | None = None,
+    precision: str | None = None,
+) -> str | None:
     payload = _get_json(
         client,
         CTGOV_STUDIES,
-        {"query.term": f"AREA[ReferencePMID]{pmid}", "fields": "NCTId,Reference", "pageSize": 10},
+        {"query.term": f"AREA[ReferencePMID]{pmid}", "fields": "NCTId,Reference,StatusModule", "pageSize": 50},
     )
     best: tuple[float, str] | None = None
     for study in payload.get("studies") or []:
         nct_id = _study_nct_id(study)
         if not nct_id:
+            continue
+        # A paper can only report a trial that was already registered when it was
+        # published. Later trials cite it in their own references; they are excluded
+        # here so their RESULT/DERIVED link cannot outrank the real registration.
+        if _registered_after(study, published, precision):
             continue
         for ref in _references(study):
             if str(ref.get("pmid") or "") != str(pmid):
@@ -289,6 +300,28 @@ def _nct_for_pmid(pmid: str, client: httpx.Client) -> str | None:
             if priority is not None and (best is None or priority < best[0]):
                 best = (priority, nct_id)
     return best[1] if best else None
+
+
+def _registered_after(study: dict, published: date | None, precision: str | None) -> bool:
+    """True only when the study certainly began after the paper was published.
+
+    Every date the study has (first posted, start) must be after publication. A
+    retrospectively registered trial (started before the paper, posted after it,
+    like SIGNIFY) keeps its start date before publication and is not excluded.
+    Missing dates are never evidence.
+    """
+    if published is None:
+        return False
+    status = (study.get("protocolSection") or {}).get("statusModule") or {}
+    dates = [
+        _parse_date_precise((status.get(field) or {}).get("date"))
+        for field in ("studyFirstPostDateStruct", "startDateStruct")
+    ]
+    present = [(day, day_precision) for day, day_precision in dates if day is not None]
+    return bool(present) and all(
+        _definitely_after(day, day_precision or "day", published, precision or "day")
+        for day, day_precision in present
+    )
 
 
 def _nct_from_datalinks(pmid: str, client: httpx.Client) -> list[str]:
@@ -432,17 +465,21 @@ def _definitely_after(a: date, a_precision: str, b: date, b_precision: str) -> b
 
 
 def _publication_date(result: dict) -> date | None:
-    candidates: list[date] = []
+    return _publication_date_precise(result)[0]
+
+
+def _publication_date_precise(result: dict) -> tuple[date | None, str | None]:
+    best: tuple[date, str] | None = None
     for key in ("electronicPublicationDate", "firstPublicationDate"):
-        parsed, _ = _parse_date_precise(result.get(key))
-        if parsed is not None:
-            candidates.append(parsed)
-    if candidates:
-        return min(candidates)
+        parsed, precision = _parse_date_precise(result.get(key))
+        if parsed is not None and (best is None or parsed < best[0]):
+            best = (parsed, precision or "day")
+    if best is not None:
+        return best
     pub_year = result.get("pubYear")
     if str(pub_year or "").isdigit():
-        return date(int(pub_year), 1, 1)
-    return None
+        return date(int(pub_year), 1, 1), "year"
+    return None, None
 
 
 def _get_study(client: httpx.Client, nct_id: str, params: dict) -> dict:

@@ -1,0 +1,64 @@
+{
+ "studies": [
+  {
+   "protocolSection": {
+    "identificationModule": {
+     "nctId": "NCT07258823"
+    },
+    "statusModule": {
+     "studyFirstPostDateStruct": {
+      "date": "2025-12-02",
+      "type": "ACTUAL"
+     },
+     "startDateStruct": {
+      "date": "2026-02-01",
+      "type": "ESTIMATED"
+     }
+    },
+    "referencesModule": {
+     "references": [
+      {
+       "pmid": "26550795",
+       "type": "RESULT",
+       "citation": "Nichol G, Leroux B, Wang H, Callaway CW, Sopko G, Weisfeldt M, Stiell I, Morrison LJ, Aufderheide TP, Cheskes S, Christenson J, Kudenchuk P, Vaillancourt C, Rea TD, Idris AH, Colella R, Isaacs M, Straight R, Stephens S, Richardson J, Condle J, Schmicker RH, Egan D, May S, Ornato JP; ROC Investigators. Trial of Continuous or Interrupted Chest Compressions during CPR. N Engl J Med. 2015 Dec 3;373(23):2203-14. doi: 10.1056/NEJMoa1509139. Epub 2015 Nov 9."
+      }
+     ]
+    }
+   }
+  },
+  {
+   "protocolSection": {
+    "identificationModule": {
+     "nctId": "NCT01372748"
+    },
+    "statusModule": {
+     "studyFirstPostDateStruct": {
+      "date": "2011-06-14",
+      "type": "ESTIMATED"
+     },
+     "startDateStruct": {
+      "date": "2011-06"
+     },
+     "resultsFirstPostDateStruct": {
+      "date": "2016-10-05",
+      "type": "ESTIMATED"
+     }
+    },
+    "referencesModule": {
+     "references": [
+      {
+       "pmid": "26550795",
+       "type": "DERIVED",
+       "citation": "Nichol G, Leroux B, Wang H, Callaway CW, Sopko G, Weisfeldt M, Stiell I, Morrison LJ, Aufderheide TP, Cheskes S, Christenson J, Kudenchuk P, Vaillancourt C, Rea TD, Idris AH, Colella R, Isaacs M, Straight R, Stephens S, Richardson J, Condle J, Schmicker RH, Egan D, May S, Ornato JP; ROC Investigators. Trial of Continuous or Interrupted Chest Compressions during CPR. N Engl J Med. 2015 Dec 3;373(23):2203-14. doi: 10.1056/NEJMoa1509139. Epub 2015 Nov 9."
+      },
+      {
+       "pmid": "25728722",
+       "type": "DERIVED",
+       "citation": "Brown SP, Wang H, Aufderheide TP, Vaillancourt C, Schmicker RH, Cheskes S, Straight R, Kudenchuk P, Morrison L, Colella MR, Condle J, Gamez G, Hostler D, Kayea T, Ragsdale S, Stephens S, Nichol G; ROC Investigators. A randomized trial of continuous versus interrupted chest compressions in out-of-hospital cardiac arrest: rationale for and design of the Resuscitation Outcomes Consortium Continuous Chest Compressions Trial. Am Heart J. 2015 Mar;169(3):334-341.e5. doi: 10.1016/j.ahj.2014.11.011. Epub 2014 Nov 20."
+      }
+     ]
+    }
+   }
+  }
+ ]
+}
