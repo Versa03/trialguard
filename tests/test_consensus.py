@@ -59,11 +59,61 @@ def test_overlapping_spans_group_paraphrased_measures() -> None:
     assert result[0].outcome.measure == "6 minute walk distance"
 
 
-def test_aligned_items_without_span_overlap_do_not_group() -> None:
-    first = item("pain score", (0, 10))
-    second = item("pain score", (50, 60))
+def test_cross_section_identical_measure_groups_without_span_overlap() -> None:
+    methods = item("sustained virologic response", (0, 30), timepoint="12 weeks", section="methods")
+    results = item("sustained virologic response", (500, 530), timepoint="week 12", section="results")
+
+    assert consensus([[methods], [results]]) == (methods,)
+
+
+def test_cross_section_paraphrase_needs_high_token_overlap() -> None:
+    first = item("pain score at rest", (0, 20))
+    second = item("fatigue score at rest", (500, 520))
 
     assert consensus([[first], [second]]) == ()
+
+
+def test_identical_span_paraphrase_groups_on_canonical_token_overlap() -> None:
+    first = item("HCV RNA <15 IU/ml at week 2", (10, 40), timepoint="week 2")
+    second = item("HCV RNA <15 IU/ml during treatment", (10, 40), timepoint="week 2")
+
+    assert consensus([[first], [second]]) == (first,)
+
+
+def test_timepoint_wording_does_not_split_identical_measures() -> None:
+    first = item("pain score", (10, 40), timepoint="12 weeks")
+    second = item("pain score", (10, 40), timepoint="week 12")
+
+    assert consensus([[first], [second]]) == (first,)
+
+
+def test_timepoints_outside_ten_percent_stay_distinct() -> None:
+    first = item("pain score", (10, 40), timepoint="12 weeks")
+    second = item("pain score", (10, 40), timepoint="24 weeks")
+
+    assert consensus([[first], [second]]) == ()
+
+
+def test_conflicting_thresholds_stay_distinct_on_one_span() -> None:
+    grade_three = item("adverse event grade 3", (10, 40))
+    grade_four = item("adverse event grade 4", (10, 40))
+
+    assert consensus([[grade_three], [grade_four]]) == ()
+
+
+def test_five_adverse_events_quoted_from_one_table_row_stay_distinct() -> None:
+    events = [
+        item("headache", (100, 150)),
+        item("fatigue", (100, 150)),
+        item("nausea", (100, 150)),
+        item("back pain", (100, 150)),
+        item("chest pain", (100, 150)),
+    ]
+
+    result = consensus([events, events])
+
+    assert len(result) == 5
+    assert {o.outcome.measure for o in result} == {o.outcome.measure for o in events}
 
 
 def test_several_outcomes_quoted_from_one_span_stay_distinct() -> None:
@@ -89,6 +139,28 @@ def test_unaligned_items_with_different_measures_do_not_group() -> None:
     second = item("fatigue score", None, timepoint="12 months")
 
     assert consensus([[first], [second]]) == ()
+
+
+def test_two_items_from_one_sample_never_merge_through_a_third() -> None:
+    first = item("six minute walk distance", (0, 20))
+    sibling = item("six minute walk distance", (30, 50))
+    shared = item("six minute walk distance", (0, 25))
+
+    assert consensus([[first, sibling], [shared]]) == (first,)
+
+
+def test_result_is_independent_of_every_sample_permutation() -> None:
+    from itertools import permutations
+
+    first = [item("pain score", (10, 40), timepoint="12 weeks"), item("fatigue", (10, 40))]
+    second = [item("pain score", (500, 530), timepoint="week 12"), item("nausea", (10, 40))]
+    third = [item("pain score", (10, 40), timepoint="12 weeks")]
+
+    samples = [first, second, third]
+    expected = consensus(samples)
+
+    for order in permutations(range(3)):
+        assert consensus([samples[index] for index in order]) == expected
 
 
 def test_result_is_independent_of_sample_order() -> None:

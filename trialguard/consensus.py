@@ -8,21 +8,28 @@ only contributes extraction samples, never a verdict.
 Grouping
 --------
 Two items from different samples describe the same reported outcome when
+``canon.conflict`` does not veto them, their timepoints are compatible, and
+their measures match at one of two strictness tiers:
 
-* both quotes aligned, their quote spans overlap, and their measures and
-  timepoints are compatible; or
-* at least one quote did not align and their normalized measure and timepoint
-  are equal (the fallback required for unaligned items).
+* **Tier 1, overlapping quote spans**: canonical token F1 at least 0.55.
+  Several outcomes are often quoted from one table row or sentence, so spans
+  overlapping is not enough on its own.
+* **Tier 2, non-overlapping or unaligned items** (the same outcome quoted from
+  different sections): canonical token sets are equal, or token F1 is at least
+  0.80.  Raw text similarity cannot be used here because a cross-section pair
+  is usually an exact measure restatement.
 
-Quote overlap alone is not enough: several outcomes are often quoted from one
-table row or sentence, so measures are also compared.  Measures are compatible
-when their normalized text is equal or their significant-token Jaccard overlap
-is at least 0.75 (plurals and number words are folded), which joins variants
-such as "6 minute walk distance" and "six minute walk distance" but keeps
-"fatigue" and "nausea" apart.  Timepoints must be equal after normalization.
-Metrics are deliberately not part of the identity: the model varies
-"proportion" and "incidence" for the same reported outcome, and grouping on
-them would reject real agreement.
+The measure text, tokens and timepoint days all come from ``canon.py`` (the
+same normalization the verdict uses).  ``canon.conflict`` is a hard veto, and
+two measures that carry conflicting numbers (grade 3 vs grade 4, a 2-week vs a
+4-week threshold) are never grouped.  Timepoints are compatible when both are
+missing, both are within 10% (``12 weeks`` and ``week 12`` are both 84 days),
+or exactly one is present and the quote spans overlap.
+
+Groups are formed greedily over deterministically ordered edges (Tier 1 before
+Tier 2, then higher F1, then symmetric canonical content).  Two clusters that
+already contain items from the same sample are never merged, so distinct
+sibling rows in one table cannot chain together through a third sample.
 
 Majority
 --------
@@ -53,64 +60,11 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .models import AlignedOutcome, ExtractedOutcome
-from .textnorm import normalize_for_alignment
+from . import canon
+from .models import AlignedOutcome, CanonicalOutcome
 
-_MEASURE_JACCARD = 0.75
-_TOKEN = re.compile(r"[a-z0-9]+")
-_STOPWORDS = frozenset(
-    {
-        "a",
-        "an",
-        "and",
-        "as",
-        "at",
-        "by",
-        "during",
-        "for",
-        "from",
-        "in",
-        "of",
-        "on",
-        "or",
-        "per",
-        "the",
-        "to",
-        "versus",
-        "vs",
-        "with",
-    }
-)
-_NUMBER_WORDS = {
-    "zero": "0",
-    "one": "1",
-    "two": "2",
-    "three": "3",
-    "four": "4",
-    "five": "5",
-    "six": "6",
-    "seven": "7",
-    "eight": "8",
-    "nine": "9",
-    "ten": "10",
-    "eleven": "11",
-    "twelve": "12",
-    "thirteen": "13",
-    "fourteen": "14",
-    "fifteen": "15",
-    "sixteen": "16",
-    "seventeen": "17",
-    "eighteen": "18",
-    "nineteen": "19",
-    "twenty": "20",
-    "thirty": "30",
-    "forty": "40",
-    "fifty": "50",
-    "sixty": "60",
-    "seventy": "70",
-    "eighty": "80",
-    "ninety": "90",
-}
+_OVERLAP_F1 = 0.55
+_CROSS_SECTION_F1 = 0.80
 
 
 @dataclass(frozen=True)
@@ -118,10 +72,7 @@ class _Node:
     sample: int
     index: int
     item: AlignedOutcome
-    norm_measure: str
-    tokens: frozenset[str]
-    timepoint: tuple[str, ...]
-    norm_metric: str
+    canonical: CanonicalOutcome
     span: tuple[int, int] | None
 
 
@@ -139,6 +90,9 @@ def consensus(samples: Sequence[Sequence[AlignedOutcome]]) -> tuple[AlignedOutco
         for item_index, item in enumerate(sample)
     ]
     parents = list(range(len(nodes)))
+    members: dict[int, frozenset[int]] = {
+        index: frozenset({node.sample}) for index, node in enumerate(nodes)
+    }
 
     def find(index: int) -> int:
         while parents[index] != index:
@@ -146,15 +100,14 @@ def consensus(samples: Sequence[Sequence[AlignedOutcome]]) -> tuple[AlignedOutco
             index = parents[index]
         return index
 
-    def union(left: int, right: int) -> None:
+    for _tier, _f1, _key, left, right in _edges(nodes):
         left_root, right_root = find(left), find(right)
-        if left_root != right_root:
-            parents[right_root] = left_root
-
-    for left in range(len(nodes)):
-        for right in range(left + 1, len(nodes)):
-            if _same_outcome(nodes[left], nodes[right]):
-                union(left, right)
+        if left_root == right_root:
+            continue
+        if members[left_root] & members[right_root]:
+            continue
+        parents[right_root] = left_root
+        members[left_root] = members[left_root] | members.pop(right_root)
 
     groups: dict[int, list[_Node]] = {}
     for index, node in enumerate(nodes):
@@ -171,7 +124,6 @@ def consensus(samples: Sequence[Sequence[AlignedOutcome]]) -> tuple[AlignedOutco
 
 
 def _node(sample: int, index: int, item: AlignedOutcome) -> _Node:
-    outcome = item.outcome
     span = None
     if item.quote_start is not None and item.quote_end is not None:
         span = (item.quote_start, item.quote_end)
@@ -179,50 +131,94 @@ def _node(sample: int, index: int, item: AlignedOutcome) -> _Node:
         sample=sample,
         index=index,
         item=item,
-        norm_measure=normalize_for_alignment(outcome.measure),
-        tokens=frozenset(_tokens(outcome.measure)),
-        timepoint=_timepoint_key(outcome),
-        norm_metric=normalize_for_alignment(outcome.metric or ""),
+        canonical=canon.canonicalize_reported(item, index),
         span=span,
     )
 
 
-def _tokens(text: str) -> set[str]:
-    tokens: set[str] = set()
-    for word in _TOKEN.findall(normalize_for_alignment(text)):
-        if word in _STOPWORDS:
-            continue
-        word = _NUMBER_WORDS.get(word, word)
-        if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
-            word = word[:-1]
-        tokens.add(word)
-    return tokens
+def _edges(nodes: list[_Node]) -> list[tuple[int, float, tuple, int, int]]:
+    edges: list[tuple[int, float, tuple, int, int]] = []
+    for left in range(len(nodes)):
+        for right in range(left + 1, len(nodes)):
+            matched = _same_outcome(nodes[left], nodes[right])
+            if matched is None:
+                continue
+            tier, f1 = matched
+            edges.append((tier, -f1, _edge_key(nodes[left], nodes[right]), left, right))
+    edges.sort(key=lambda edge: edge[:3])
+    return edges
 
 
-def _timepoint_key(outcome: ExtractedOutcome) -> tuple[str, ...]:
-    return tuple(sorted(_tokens(outcome.timepoint_raw or "")))
-
-
-def _same_outcome(left: _Node, right: _Node) -> bool:
+def _same_outcome(left: _Node, right: _Node) -> tuple[int, float] | None:
     if left.sample == right.sample:
+        return None
+    overlapping = (
+        left.span is not None
+        and right.span is not None
+        and _overlaps(left.span, right.span)
+    )
+    if canon.conflict(left.canonical, right.canonical) is not None:
+        return None
+    if not _timepoints_compatible(left, right, overlapping):
+        return None
+    if _numbers_conflict(left, right):
+        return None
+    f1 = canon._token_f1(left.canonical.tokens, right.canonical.tokens)
+    if overlapping:
+        return (1, f1) if f1 >= _OVERLAP_F1 else None
+    if left.canonical.tokens == right.canonical.tokens or f1 >= _CROSS_SECTION_F1:
+        return (2, f1)
+    return None
+
+
+def _timepoints_compatible(left: _Node, right: _Node, overlapping: bool) -> bool:
+    left_days = left.canonical.timepoint_days
+    right_days = right.canonical.timepoint_days
+    if left_days is None and right_days is None:
+        return True
+    if left_days is None or right_days is None:
+        return overlapping
+    tolerance = max(1, int(0.10 * max(left_days, right_days)))
+    return abs(left_days - right_days) <= tolerance
+
+
+def _numbers_conflict(left: _Node, right: _Node) -> bool:
+    left_numbers = _numbers(left.canonical.tokens)
+    right_numbers = _numbers(right.canonical.tokens)
+    if not left_numbers or not right_numbers:
         return False
-    if left.timepoint != right.timepoint:
-        return False
-    if left.span is not None and right.span is not None:
-        return _overlaps(left.span, right.span) and _measures_compatible(left, right)
-    return left.norm_measure == right.norm_measure
+    return not (left_numbers <= right_numbers or right_numbers <= left_numbers)
+
+
+def _numbers(tokens: frozenset[str]) -> frozenset[str]:
+    return frozenset(token for token in tokens if re.search(r"\d", token))
 
 
 def _overlaps(left: tuple[int, int], right: tuple[int, int]) -> bool:
     return left[0] < right[1] and right[0] < left[1]
 
 
-def _measures_compatible(left: _Node, right: _Node) -> bool:
-    if left.norm_measure == right.norm_measure:
-        return True
-    if not left.tokens or not right.tokens:
-        return False
-    return len(left.tokens & right.tokens) / len(left.tokens | right.tokens) >= _MEASURE_JACCARD
+def _node_key(node: _Node) -> tuple:
+    span_start, span_end = node.span if node.span is not None else (-1, -1)
+    outcome = node.item.outcome
+    return (
+        span_start,
+        span_end,
+        node.canonical.text,
+        node.canonical.timepoint_days if node.canonical.timepoint_days is not None else -1,
+        outcome.measure,
+        outcome.timepoint_raw or "",
+        outcome.metric or "",
+        outcome.reported_role,
+        outcome.section,
+        node.item.quote_score,
+        outcome.quote,
+    )
+
+
+def _edge_key(left: _Node, right: _Node) -> tuple:
+    left_key, right_key = _node_key(left), _node_key(right)
+    return (left_key, right_key) if left_key <= right_key else (right_key, left_key)
 
 
 def _representative_key(node: _Node) -> tuple:
@@ -231,10 +227,7 @@ def _representative_key(node: _Node) -> tuple:
         0 if node.span is not None else 1,
         span_start,
         span_end,
-        node.norm_measure,
-        node.timepoint,
-        node.norm_metric,
-        node.item.outcome.measure,
+        _node_key(node),
         node.sample,
         node.index,
     )
@@ -245,11 +238,11 @@ def _output_key(node: _Node) -> tuple:
     return (
         0 if node.span is not None else 1,
         span_start,
-        node.norm_measure,
+        node.canonical.text,
         node.item.outcome.measure,
         span_end,
-        node.timepoint,
-        node.norm_metric,
+        node.canonical.timepoint_days if node.canonical.timepoint_days is not None else -1,
+        _node_key(node),
         node.sample,
         node.index,
     )

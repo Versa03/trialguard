@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from trialguard import pipeline
+from trialguard.extract import ExtractionError
 from trialguard.llm import LLMError
 from trialguard.models import (
     AlignedOutcome, Category, ExtractedOutcome, Paper, RegisteredOutcome, RegistryRecord, ResolvedIds, Usage,
@@ -136,6 +137,19 @@ def test_two_failed_samples_reraise_the_extraction_error(monkeypatch):
         run_audit(monkeypatch, llm)
 
     assert llm.calls == 3
+
+
+def test_reraised_extraction_error_keeps_the_summed_billed_usage(monkeypatch):
+    monkeypatch.setenv("TRIALGUARD_EXTRACT_SAMPLES", "3")
+    first = ExtractionError("one", Usage(input_tokens=7, output_tokens=2, usd=0.002))
+    second = ExtractionError("two", Usage(input_tokens=5, output_tokens=1, usd=0.001))
+    llm = SamplingLLM([first, second, sample("alpha outcome")])
+
+    with pytest.raises(ExtractionError) as raised:
+        run_audit(monkeypatch, llm)
+
+    assert llm.calls == 3
+    assert raised.value.usage == Usage(input_tokens=22, output_tokens=4, usd=0.004)
 
 
 def test_k1_keeps_the_single_extraction_and_its_order(monkeypatch):

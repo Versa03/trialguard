@@ -68,6 +68,7 @@ def _extract_consensus(
 
     if len(samples) < 2:
         if first_error is not None:
+            first_error.usage = usage
             raise first_error
         raise RuntimeError("no extraction sample completed")
     return consensus(samples), usage
