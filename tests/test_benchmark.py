@@ -263,17 +263,20 @@ def _trial_row(
     new_primary: str = "0",
     new_secondary: str = "0",
     discrepant: str = "0",
+    source: str = "oa_fallback",
+    doi: str = "",
+    pmid: str = "",
 ) -> dict[str, str]:
     return {
         "nct_id": nct_id,
-        "pmid": "",
+        "pmid": pmid,
         "pmcid": "",
-        "doi": "",
+        "doi": doi,
         "journal": "J",
         "pub_date": "",
         "split": split,
         "open_access": open_access,
-        "source": "compare",
+        "source": source,
         "gold_new_primary": new_primary,
         "gold_new_secondary": new_secondary,
         "gold_discrepant": discrepant,
@@ -1343,3 +1346,120 @@ def test_default_results_names() -> None:
     assert runner.default_out(runner.Config(split="holdout")).name == "holdout.json"
     assert runner.default_out(runner.Config(split="dev", oa_only=True)).name == "dev-oa.json"
     assert runner.default_out(runner.Config(split="dev", baseline=True)).name == "dev-baseline.json"
+
+
+# --- COMPare coarse scoring ---------------------------------------------
+
+
+def test_validator_accepts_the_reported_category(tmp_path: Path) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", source="compare")],
+        [_outcome_row("NCT1", "P1", "primary", "REPORTED")],
+    )
+    runner.validate_config(runner.Config(split="dev", bench_dir=tmp_path))
+
+
+def test_coarse_collapse_makes_every_reported_verdict_count(tmp_path: Path) -> None:
+    _write_gold(
+        tmp_path,
+        [
+            _trial_row("NCT1", source="compare"),
+            _trial_row("NCT2", source="compare", new_secondary="2"),
+        ],
+        [
+            _outcome_row("NCT1", "P1", "primary", "REPORTED"),
+            _outcome_row("NCT1", "S1", "secondary", "MISSING_SECONDARY"),
+            _outcome_row("NCT2", "P1", "primary", "REPORTED"),
+        ],
+    )
+    results = {
+        "NCT1": _result(
+            "NCT1",
+            [
+                _decision("TIMEPOINT_CHANGED", "P1"),
+                _decision("MISSING_SECONDARY", "S1"),
+            ],
+            discrepant=False,
+        ),
+        "NCT2": _result(
+            "NCT2",
+            [
+                _decision("PRIMARY_DEMOTED", "P1"),
+                _decision("NEW_PRIMARY", reported_index=0, major=True),
+                _decision("NEW_SECONDARY", reported_index=1),
+            ],
+            discrepant=True,
+        ),
+    }
+    result = runner.run(
+        runner.Config(split="dev", out=tmp_path / "out.json", bench_dir=tmp_path),
+        audit_fn=lambda nct, *, client, llm, embedder, pdf=None: results[nct],
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    metrics_json = result["metrics"]
+    assert metrics_json["outcome"]["macro_f1"] == pytest.approx(1.0)
+    assert set(metrics_json["outcome"]["per_category"]) == {"REPORTED", "MISSING_SECONDARY"}
+    # Novel-count MAE: gold_new_secondary 2 vs predicted NEW_PRIMARY + NEW_SECONDARY = 2.
+    assert metrics_json["count_mae"] == 0.0
+    assert metrics_json["coarse_only"] is True
+    # COMPare trial-level verdict is "any MISSING_PRIMARY predicted".
+    assert result["per_trial"][1]["pred_discrepant"] is False
+
+
+def test_a_reported_prediction_on_a_missing_gold_row_is_a_false_positive(
+    tmp_path: Path,
+) -> None:
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", source="compare", discrepant="1")],
+        [_outcome_row("NCT1", "P1", "primary", "MISSING_PRIMARY")],
+    )
+    result = runner.run(
+        runner.Config(split="dev", out=tmp_path / "out.json", bench_dir=tmp_path),
+        audit_fn=lambda nct, *, client, llm, embedder, pdf=None: _result(
+            nct, [_decision("MATCHED_EXACT", "P1")], discrepant=False
+        ),
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    score = result["metrics"]["outcome"]["per_category"]["REPORTED"]
+    assert score["support"] == 0
+    assert score["predicted"] == 1
+
+
+def test_doi_is_used_as_the_audit_identifier_and_a_mismatch_is_skipped(
+    tmp_path: Path,
+) -> None:
+    _write_gold(
+        tmp_path,
+        [
+            _trial_row("NCT1", source="compare", doi="10.1000/a"),
+            _trial_row("NCT2", source="compare", doi="10.1000/b"),
+        ],
+        [
+            _outcome_row("NCT1", "P1", "primary", "REPORTED"),
+            _outcome_row("NCT2", "P1", "primary", "REPORTED"),
+        ],
+    )
+    calls: list[str] = []
+
+    def fake(identifier, *, client, llm, embedder, pdf=None):
+        calls.append(identifier)
+        if identifier == "10.1000/a":
+            return _result("NCT9", [_decision("MATCHED_EXACT", "P1")], discrepant=False)
+        return _result("NCT2", [_decision("MATCHED_EXACT", "P1")], discrepant=False)
+
+    result = runner.run(
+        runner.Config(split="dev", out=tmp_path / "out.json", bench_dir=tmp_path),
+        audit_fn=fake,
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    assert calls == ["10.1000/a", "10.1000/b"]
+    assert [row["nct_id"] for row in result["per_trial"]] == ["NCT2"]
+    assert "resolved to NCT9" in result["skipped"][0]["reason"]

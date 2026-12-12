@@ -1,0 +1,900 @@
+"""Build TrialGuard's gold set from COMPare's public per-trial assessment sheets.
+
+COMPare (compare-trials.org, Goldacre B. et al., Trials 2019;20:118) labels each
+registered outcome as correctly reported in the main results table, reported
+elsewhere in the paper, not reported, or insufficiently pre-specified. TrialGuard's
+gold set needs one category per ClinicalTrials.gov outcome, so this module:
+
+1. parses each assessment sheet (the header wording varies across 2015-era sheets),
+2. fetches the trial's registered outcomes from CT.gov,
+3. maps every pre-specified COMPare row to one registered outcome of the same role
+   with a deterministic canonical-token similarity score,
+4. labels a registered outcome REPORTED if any mapped row (timepoint) was reported,
+   else MISSING_PRIMARY / MISSING_SECONDARY, and
+5. pins the DOI of the paper COMPare actually assessed (the resolver's CT.gov
+   RESULT reference is often a later follow-up).
+
+``mapping.csv`` records every mapping so a human can spot-check it. Rows below the
+threshold stay unmapped and are listed too.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import Any, Iterable
+
+import httpx
+
+if __package__ in (None, ""):  # allow `uv run python bench/import_compare.py`
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from bench.make_template import (
+    OUTCOMES_HEADER,
+    TRIALS_HEADER,
+    fetch_study,
+    parse_ctgov_study,
+)
+from trialguard import canon
+from trialguard.paper import fetch_oa_paper
+
+TOOL_UA = "TrialGuard/0.1 (research tool)"
+EUROPEPMC_SEARCH = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+CROSSREF_WORKS = "https://api.crossref.org/works"
+TIMEOUT = 60.0
+MAPPING_THRESHOLD = 0.50
+MAPPING_FILENAME = "mapping.csv"
+MAPPING_HEADER = (
+    "study",
+    "nct_id",
+    "role",
+    "compare_text",
+    "status",
+    "registered_id",
+    "registered_measure",
+    "score",
+)
+
+ROLE_PREFIX = {"primary": "P", "secondary": "S"}
+_NCT = re.compile(r"NCT\d{8}", re.I)
+_DOI = re.compile(r"10\.\d{4,9}/[^\s\"'<>#?&]+", re.I)
+# Elsevier PII -> DOI is a fixed transform: 10.1016/S0140-6736(15)00471-7.
+_PII = re.compile(r"(?:PII)?[Ss](\d{4})-?(\d{4})[\(]?(\d{2})[\)]?(\d{5})-?([\dXx])")
+_BMJ_ID = re.compile(r"bmj\.(h\d+)", re.I)
+_MONTHS = {
+    name: index
+    for index, names in enumerate(
+        (
+            ("jan", "january"),
+            ("feb", "february"),
+            ("mar", "march"),
+            ("apr", "april"),
+            ("may",),
+            ("jun", "june"),
+            ("jul", "july"),
+            ("aug", "august"),
+            ("sep", "sept", "september"),
+            ("oct", "october"),
+            ("nov", "november"),
+            ("dec", "december"),
+        ),
+        start=1,
+    )
+    for name in names
+}
+
+_BRACKET = re.compile(r"\[[^\]]*\]")
+_PAREN_TIME = re.compile(
+    r"\([^)]*\b(?:hours?|days?|weeks?|months?|years?|follow[\s-]?up|time[\s-]?point|baseline)\b[^)]*\)",
+    re.I,
+)
+_TRAILING_TIME = re.compile(
+    r"\s+(?:at|after|by|until|through|over|up\s+to)\s+(?:the\s+)?"
+    r"(?:end\s+of\s+[^.;,]*|follow[\s-]?up|baseline|"
+    r"\d+(?:\.\d+)?\s*(?:hours?|days?|weeks?|months?|years?))"
+    r"(?:\s*(?:post[\s-]?procedure|after\s+[^.;,]*))?"
+    r"(?:\s*(?:and|or|,)\s*(?:at\s+)?\d+(?:\.\d+)?\s*(?:hours?|days?|weeks?|months?|years?))*"
+    r"\b[^.;]*$",
+    re.I,
+)
+_WHITESPACE = re.compile(r"\s+")
+
+
+@dataclass
+class CompareRow:
+    text: str
+    role: str  # "primary" | "secondary" | "novel"
+    status: str = ""  # "reported" | "missing" | "insufficient" | "unmarked"
+    added: bool = False  # novel outcome silently added
+
+
+@dataclass
+class CompareSheet:
+    study: str
+    registry_id: str
+    trial_link: str
+    title: str
+    journal: str
+    publication_date: str
+    rows: list[CompareRow] = field(default_factory=list)
+    novel_added: int = 0
+
+
+@dataclass
+class MappedRow:
+    study: str
+    nct_id: str
+    text: str
+    role: str
+    status: str
+    registered_id: str
+    registered_measure: str
+    score: float
+
+
+@dataclass
+class ImportReport:
+    trials: list[str] = field(default_factory=list)
+    pinned: list[str] = field(default_factory=list)
+    unresolved_papers: list[str] = field(default_factory=list)
+    open_access: list[str] = field(default_factory=list)
+    mapped: int = 0
+    unmapped: int = 0
+    labels: dict[str, int] = field(default_factory=dict)
+    skipped: list[tuple[str, str, str]] = field(default_factory=list)
+    low_scores: list[MappedRow] = field(default_factory=list)
+
+
+# --- assessment sheets ---------------------------------------------------
+
+
+def _norm_header(value: str) -> str:
+    return _WHITESPACE.sub(" ", (value or "").replace("\xa0", " ").strip().lower())
+
+
+def classify_status(header: str) -> str | None:
+    """Map one COMPare status column header to a stable key.
+
+    Wording drifted across sheets: ``table``/``tables``, ``elsewhere`` misspelled
+    ``elswhere``, and four names for the insufficiently-pre-specified column.
+    """
+    head = _norm_header(header)
+    if not head:
+        return None
+    if (
+        "not declared as non-prespecified" in head
+        or "not reported as non-pre-specified" in head
+        or "not reported as not pre-specified" in head
+        or "not reported as non pre specified" in head
+        or head == "not reported"
+    ):
+        return "novel_missing"
+    if "non-pre-specified" in head or "non pre specified" in head or "non-prespecified" in head:
+        return "novel_correct"
+    if (
+        "insufficient" in head
+        or "not sufficiently pre-specified" in head
+        or "not properly pre-specified" in head
+    ):
+        return "insufficient"
+    if "incorrectly reported" in head:
+        return "incorrect"
+    if "elsewhere" in head or "elswhere" in head:
+        return "elsewhere"
+    if "not reported in journal" in head:
+        return "not_reported"
+    if "correctly reported" in head:
+        return "main"
+    return None
+
+
+def _is_yes(value: str) -> bool:
+    return _norm_header(value) in ("yes", "y", "true", "1", "x")
+
+
+def _row_status(marks: dict[str, str]) -> str:
+    # Sheets often tick "insufficiently pre-specified" *as well as* the reporting
+    # status (e.g. NCT01668784's overall survival: main table Yes + insufficient Yes).
+    # The reporting status is still a label; only a row whose sole mark is
+    # "insufficient" is unclassifiable and ignored.
+    if any(_is_yes(marks.get(key, "")) for key in ("main", "incorrect", "elsewhere")):
+        return "reported"
+    if _is_yes(marks.get("not_reported", "")):
+        return "missing"
+    if _is_yes(marks.get("insufficient", "")):
+        return "insufficient"
+    return "unmarked"
+
+
+def _novel_added(marks: dict[str, str]) -> bool:
+    if _is_yes(marks.get("novel_missing", "")):
+        return True
+    return _norm_header(marks.get("novel_correct", "")) == "no"
+
+
+def parse_sheet(text: str, study: str = "") -> CompareSheet:
+    """Parse one assessment sheet's CSV text.
+
+    The first block (``Trial Info``) holds ``Registry ID`` and ``Trial Link``. Rows
+    below a "Prespecified Primary Outcome" / "Prespecified Secondary Outcome" /
+    "Non-prespecified outcome" header are outcomes, numbered 1..N in column A.
+    """
+    rows = list(_csv_rows(text))
+    info: dict[str, str] = {}
+    for row in rows:
+        if not row or not row[0].strip():
+            continue
+        key = _norm_header(row[0])
+        if key.startswith(("prespecified", "non-prespecified", "non prespecified", "novel")):
+            break
+        if len(row) > 1 and (key not in info or not info[key]):
+            info[key] = row[1].strip()
+
+    sheet = CompareSheet(
+        study=study,
+        registry_id=_WHITESPACE.sub(" ", info.get("registry id", "")).strip(),
+        trial_link=info.get("trial link", ""),
+        title=info.get("trial title", ""),
+        journal=info.get("journal name", ""),
+        publication_date=info.get("publication date", ""),
+    )
+    section: str | None = None
+    header: list[str] = []
+    for row in rows:
+        if not row:
+            continue
+        head = _norm_header(row[0])
+        if head.startswith("prespecified primary"):
+            section, header = "primary", row
+            continue
+        if head.startswith("prespecified secondary"):
+            section, header = "secondary", row
+            continue
+        if head.startswith(("non-prespecified", "non prespecified", "novel")):
+            section, header = "novel", row
+            continue
+        if section is None or not re.fullmatch(r"\d+", row[0].strip()):
+            continue
+        if len(row) < 2 or not row[1].strip():
+            continue
+        marks: dict[str, str] = {}
+        for index in range(2, len(row)):
+            if index >= len(header):
+                continue
+            key = classify_status(header[index])
+            if key and row[index].strip():
+                marks[key] = row[index].strip()
+        if section == "novel":
+            added = _novel_added(marks)
+            sheet.rows.append(CompareRow(text=row[1].strip(), role="novel", added=added))
+            sheet.novel_added += int(added)
+        else:
+            sheet.rows.append(
+                CompareRow(text=row[1].strip(), role=section, status=_row_status(marks))
+            )
+    sheet.novel_added = sum(1 for row in sheet.rows if row.role == "novel" and row.added)
+    return sheet
+
+
+def _csv_rows(text: str) -> Iterable[list[str]]:
+    import csv
+    import io
+
+    yield from csv.reader(io.StringIO(text))
+
+
+# --- text similarity -----------------------------------------------------
+
+
+def strip_timepoints(text: str) -> str:
+    """Drop bracketed/parenthetical time frames and trailing "at <timepoint>" clauses."""
+    cleaned = _BRACKET.sub(" ", text or "")
+    cleaned = _PAREN_TIME.sub(" ", cleaned)
+    cleaned = _TRAILING_TIME.sub("", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned.rstrip(" .,;:")
+
+
+def _tokens(text: str) -> frozenset[str]:
+    return canon._tokens(canon._canonical_text(strip_timepoints(text)))
+
+
+def similarity(left: str, right: str) -> float:
+    """Deterministic canonical-token score in [0, 1].
+
+    Token F1 is the base score. When both sides have at least two content tokens,
+    a containment score (shared / smaller side) is allowed to lift it: one side is
+    routinely a verbose CT.gov restatement of the other ("Overall survival" vs
+    "Overall Survival (OS) Time in Months for All Randomized Participants").
+    """
+    a, b = _tokens(left), _tokens(right)
+    f1 = canon._token_f1(a, b)
+    if len(a) >= 2 and len(b) >= 2:
+        shared = len(a & b)
+        containment = shared / min(len(a), len(b))
+        f1 = max(f1, 0.95 * containment)
+    return f1
+
+
+def map_sheet(
+    sheet: CompareSheet, nct_id: str, registered: list[dict[str, str]]
+) -> tuple[list[MappedRow], list[MappedRow]]:
+    """Map each pre-specified row to the best same-role registered outcome.
+
+    Returns (mapped, unmapped); unmapped rows carry the best score and a blank id.
+    """
+    mapped: list[MappedRow] = []
+    unmapped: list[MappedRow] = []
+    for row in sheet.rows:
+        if row.role not in ("primary", "secondary"):
+            continue
+        candidates = [item for item in registered if item["role"] == row.role]
+        best_score = 0.0
+        best: dict[str, str] | None = None
+        for item in sorted(candidates, key=lambda entry: entry["registered_id"]):
+            score = similarity(row.text, item["measure"] or item["description"])
+            if score > best_score:
+                best_score, best = score, item
+        if best is not None and best_score >= MAPPING_THRESHOLD:
+            mapped.append(
+                MappedRow(
+                    study=sheet.study,
+                    nct_id=nct_id,
+                    text=row.text,
+                    role=row.role,
+                    status=row.status,
+                    registered_id=best["registered_id"],
+                    registered_measure=best["measure"],
+                    score=best_score,
+                )
+            )
+        else:
+            unmapped.append(
+                MappedRow(
+                    study=sheet.study,
+                    nct_id=nct_id,
+                    text=row.text,
+                    role=row.role,
+                    status=row.status,
+                    registered_id="",
+                    registered_measure=best["measure"] if best else "",
+                    score=best_score,
+                )
+            )
+    return mapped, unmapped
+
+
+def aggregate_labels(
+    mapped: list[MappedRow], registered: list[dict[str, str]]
+) -> list[dict[str, str]]:
+    """One gold row per registered outcome with a usable mapped COMPare row.
+
+    Any reported timepoint wins. Insufficiently-pre-specified rows are ignored;
+    an outcome whose every mapped row is unmarked or insufficient gets no gold row.
+    """
+    by_id: dict[str, list[MappedRow]] = {}
+    for row in mapped:
+        if row.registered_id:
+            by_id.setdefault(row.registered_id, []).append(row)
+
+    labels: list[dict[str, str]] = []
+    for item in registered:
+        rows = [
+            row for row in by_id.get(item["registered_id"], ()) if row.status != "insufficient"
+        ]
+        statuses = [row.status for row in rows if row.status in ("reported", "missing")]
+        if not statuses:
+            continue
+        if "reported" in statuses:
+            category = "REPORTED"
+        else:
+            category = "MISSING_PRIMARY" if item["role"] == "primary" else "MISSING_SECONDARY"
+        labels.append(
+            {
+                "registered_id": item["registered_id"],
+                "role": item["role"],
+                "measure": item["measure"],
+                "time_frame": item["time_frame"],
+                "category": category,
+            }
+        )
+    return labels
+
+
+# --- paper pinning -------------------------------------------------------
+
+
+def doi_from_links(links: Iterable[str]) -> str:
+    """Extract the assessed paper's DOI from a trial link, deterministically.
+
+    NEJM/BMJ/Annals URLs usually carry the DOI. Lancet and ScienceDirect URLs carry
+    an Elsevier PII, whose DOI is always ``10.1016/<PII>``.
+    """
+    for link in links:
+        text = link or ""
+        match = _DOI.search(text)
+        if match:
+            return match.group(0).rstrip(".,;)").lower()
+        match = _PII.search(text)
+        if match:
+            return (
+                f"10.1016/s{match.group(1)}-{match.group(2)}"
+                f"({match.group(3)}){match.group(4)}-{match.group(5).lower()}"
+            )
+        match = _BMJ_ID.search(text)
+        if match:
+            return f"10.1136/bmj.{match.group(1).lower()}"
+    return ""
+
+
+def _title_key(title: str) -> str:
+    text = unicodedata.normalize("NFKC", title or "").lower()
+    text = re.sub(r"^the\s+", "", text)
+    return _WHITESPACE.sub(" ", re.sub(r"[^a-z0-9]+", " ", text)).strip()
+
+
+def _compact_key(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", unicodedata.normalize("NFKC", title or "").lower())
+
+
+def _same_title(left: str, right: str) -> bool:
+    return _title_key(left) == _title_key(right) or _compact_key(left) == _compact_key(right)
+
+
+def _year(text: str) -> str:
+    match = re.search(r"\b(?:19|20)\d{2}\b", text or "")
+    return match.group(0) if match else ""
+
+
+def crossref_doi(
+    client: httpx.Client, title: str, journal: str, year: str
+) -> str:
+    if not title:
+        return ""
+    params: dict[str, Any] = {
+        "query.bibliographic": title,
+        "rows": 10,
+        "select": "DOI,title",
+    }
+    if year:
+        params["filter"] = f"from-pub-date:{year}"
+    response = client.get(
+        CROSSREF_WORKS, params=params, headers={"User-Agent": TOOL_UA}, timeout=TIMEOUT
+    )
+    response.raise_for_status()
+    for item in (response.json().get("message") or {}).get("items") or []:
+        titles = item.get("title") or []
+        if titles and _same_title(str(titles[0]), title):
+            return str(item.get("DOI") or "").lower()
+    return ""
+
+
+def europepmc_title_doi(client: httpx.Client, title: str) -> str:
+    if not title or len(_compact_key(title)) < 12:
+        return ""
+    response = client.get(
+        EUROPEPMC_SEARCH,
+        params={
+            "query": f'TITLE:"{title}"',
+            "format": "json",
+            "resultType": "core",
+            "pageSize": 10,
+        },
+        headers={"User-Agent": TOOL_UA},
+        timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    for result in (response.json().get("resultList") or {}).get("result") or []:
+        if _same_title(str(result.get("title") or ""), title):
+            return str(result.get("doi") or "").lower()
+    return ""
+
+
+def resolve_doi(
+    client: httpx.Client,
+    links: Iterable[str],
+    title: str,
+    journal: str,
+    year: str,
+) -> tuple[str, str]:
+    """Return (doi, source) for the paper COMPare assessed, or ("", "")."""
+    doi = doi_from_links(links)
+    if doi:
+        return doi, "url"
+    try:
+        doi = crossref_doi(client, title, journal, year)
+    except (httpx.HTTPError, ValueError):
+        doi = ""
+    if doi:
+        return doi, "crossref"
+    try:
+        doi = europepmc_title_doi(client, title)
+    except (httpx.HTTPError, ValueError):
+        doi = ""
+    if doi:
+        return doi, "europepmc"
+    return "", ""
+
+
+def lookup_ids(client: httpx.Client, doi: str) -> dict[str, str]:
+    """PMID/PMCID/journal/first-publication date for a DOI from Europe PMC."""
+    if not doi:
+        return {}
+    response = client.get(
+        EUROPEPMC_SEARCH,
+        params={
+            "query": f'DOI:"{doi}"',
+            "format": "json",
+            "resultType": "core",
+            "pageSize": 3,
+        },
+        headers={"User-Agent": TOOL_UA},
+        timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    for result in (response.json().get("resultList") or {}).get("result") or []:
+        if str(result.get("doi") or "").lower() != doi.lower():
+            continue
+        journal_info = result.get("journalInfo") or {}
+        return {
+            "pmid": str(result.get("pmid") or ""),
+            "pmcid": str(result.get("pmcid") or ""),
+            "journal": str(((journal_info.get("journal") or {}).get("title")) or ""),
+            "pub_date": str(result.get("firstPublicationDate") or result.get("pubYear") or ""),
+        }
+    return {}
+
+
+def paper_open_access(client: httpx.Client, pmcid: str) -> bool:
+    """Whether Europe PMC serves full text for this PMCID; retries transient 5xx."""
+    if not pmcid:
+        return False
+    for attempt in range(3):
+        try:
+            return fetch_oa_paper(pmcid, client) is not None
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code if exc.response is not None else 0
+            if status >= 500 and attempt < 2:
+                time.sleep(2**attempt)
+                continue
+            return False
+        except httpx.TimeoutException:
+            # A slow full-text endpoint must not stall the whole import.
+            return False
+        except Exception:
+            return False
+    return False
+
+
+def parse_publication_date(text: str) -> str:
+    match = re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", text or "")
+    if match:
+        try:
+            return date(
+                int(match.group(3)), int(match.group(2)), int(match.group(1))
+            ).isoformat()
+        except ValueError:
+            return ""
+    match = re.search(r"\b(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})\b", text or "")
+    if match and match.group(2).lower()[:3] in _MONTHS:
+        try:
+            return date(
+                int(match.group(3)), _MONTHS[match.group(2).lower()[:3]], int(match.group(1))
+            ).isoformat()
+        except ValueError:
+            return ""
+    match = re.search(r"\b([A-Za-z]{3,})\s+(\d{1,2}),?\s+(\d{4})\b", text or "")
+    if match and match.group(1).lower()[:3] in _MONTHS:
+        try:
+            return date(
+                int(match.group(3)), _MONTHS[match.group(1).lower()[:3]], int(match.group(2))
+            ).isoformat()
+        except ValueError:
+            return ""
+    return ""
+
+
+# --- import --------------------------------------------------------------
+
+
+def _study_key(study: str) -> str:
+    """Master sheet ids are unpadded ("3"); downloaded file stems are padded ("03")."""
+    value = (study or "").strip()
+    return str(int(value)) if value.isdigit() else value
+
+
+def _read_sheets(compare_dir: Path) -> list[CompareSheet]:
+    sheets_dir = compare_dir / "sheets"
+    sheets: list[CompareSheet] = []
+    for path in sorted(sheets_dir.glob("*.csv")):
+        sheets.append(parse_sheet(path.read_text(encoding="utf-8-sig"), study=path.stem))
+    return sheets
+
+
+def _read_rows(path: Path) -> list[dict[str, str]]:
+    if not path.exists() or path.stat().st_size == 0:
+        return []
+    import csv
+
+    with path.open(newline="", encoding="utf-8-sig") as handle:
+        return list(csv.DictReader(handle))
+
+
+def _write_rows(path: Path, header: Iterable[str], rows: list[dict[str, str]]) -> None:
+    import csv
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".tmp")
+    with temp.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(header), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    temp.replace(path)
+
+
+def _write_mapping(path: Path, rows: list[MappedRow]) -> None:
+    import csv
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".tmp")
+    with temp.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(MAPPING_HEADER), lineterminator="\n")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(
+                {
+                    "study": row.study,
+                    "nct_id": row.nct_id,
+                    "role": row.role,
+                    "compare_text": row.text,
+                    "status": row.status,
+                    "registered_id": row.registered_id,
+                    "registered_measure": row.registered_measure,
+                    "score": f"{row.score:.3f}",
+                }
+            )
+    temp.replace(path)
+
+
+def import_compare(
+    compare_dir: Path,
+    bench_dir: Path,
+    client: httpx.Client,
+    *,
+    fetch_study_fn=fetch_study,
+    resolve_doi_fn=resolve_doi,
+    lookup_ids_fn=lookup_ids,
+    open_access_fn=paper_open_access,
+) -> ImportReport:
+    compare_dir = Path(compare_dir)
+    bench_dir = Path(bench_dir)
+    master_entries = json.loads((compare_dir / "master.json").read_text(encoding="utf-8"))
+    from bench.fetch_compare import parse_master
+
+    master = {
+        _study_key(entry["studyid"]): entry for entry in parse_master(master_entries)
+    }
+
+    grouped: dict[str, list[CompareSheet]] = {}
+    report = ImportReport()
+    for sheet in _read_sheets(compare_dir):
+        registry_id = sheet.registry_id
+        if not _NCT.fullmatch(registry_id):
+            report.skipped.append((sheet.study, registry_id, "registry_not_nct"))
+            continue
+        grouped.setdefault(registry_id.upper(), []).append(sheet)
+
+    trial_rows: list[dict[str, str]] = []
+    outcome_rows: list[dict[str, str]] = []
+    mapping_rows: list[MappedRow] = []
+    trial_rows_by_nct: dict[str, dict[str, str]] = {}
+    pending_oa: list[tuple[str, str]] = []
+
+    for nct_id in sorted(grouped):
+        sheets = grouped[nct_id]
+        print(
+            f"reading {nct_id} ({', '.join(sheet.study for sheet in sheets)})",
+            file=sys.stderr,
+            flush=True,
+        )
+        try:
+            study = parse_ctgov_study(fetch_study_fn(client, nct_id))
+        except Exception as exc:
+            for sheet in sheets:
+                report.skipped.append((sheet.study, nct_id, f"ctgov_failed:{exc}"))
+            continue
+        registered = study["outcomes"]
+        if not registered:
+            for sheet in sheets:
+                report.skipped.append((sheet.study, nct_id, "no_registered_outcomes"))
+            continue
+
+        mapped: list[MappedRow] = []
+        unmapped: list[MappedRow] = []
+        for sheet in sheets:
+            sheet_mapped, sheet_unmapped = map_sheet(sheet, nct_id, registered)
+            mapped.extend(sheet_mapped)
+            unmapped.extend(sheet_unmapped)
+        mapping_rows.extend(mapped + unmapped)
+        report.mapped += len(mapped)
+        report.unmapped += len(unmapped)
+
+        labels = aggregate_labels(mapped, registered)
+        if not labels:
+            for sheet in sheets:
+                report.skipped.append((sheet.study, nct_id, "no_mapped_outcomes"))
+            continue
+
+        first = sheets[0]
+        entry = master.get(_study_key(first.study), {})
+        links = [
+            entry.get("linktoonlinetrialreport", ""),
+            *(sheet.trial_link for sheet in sheets),
+        ]
+        title = first.title or entry.get("trialtitle", "")
+        journal = entry.get("journalname", "") or first.journal
+        year = _year(entry.get("publicationdate", "") or first.publication_date)
+        doi, doi_source = resolve_doi_fn(client, links, title, journal, year)
+        ids = lookup_ids_fn(client, doi) if doi else {}
+        pmcid = ids.get("pmcid", "")
+        print(
+            f"[{nct_id}] {len(labels)} gold rows, doi={doi or '-'} "
+            f"pmcid={pmcid or '-'}",
+            file=sys.stderr,
+            flush=True,
+        )
+        open_access = "0"
+        if pmcid:
+            pending_oa.append((nct_id, pmcid))
+
+        if doi:
+            report.pinned.append(nct_id)
+        else:
+            report.unresolved_papers.append(nct_id)
+
+        novel = sum(sheet.novel_added for sheet in sheets)
+        discrepant = any(row["category"] == "MISSING_PRIMARY" for row in labels)
+        notes = (
+            f"compare studies={','.join(sheet.study for sheet in sheets)}"
+            f"; doi_source={doi_source or 'none'}"
+            "; novel role unrecorded by COMPare"
+        )
+        trial_row = {
+            "nct_id": nct_id,
+            "pmid": ids.get("pmid", ""),
+            "pmcid": pmcid,
+            "doi": doi,
+            "journal": journal,
+            "pub_date": ids.get("pub_date", "")
+            or parse_publication_date(entry.get("publicationdate", ""))
+            or parse_publication_date(first.publication_date),
+            "split": "",
+            "open_access": open_access,
+            "source": "compare",
+            "gold_new_primary": "0",
+            "gold_new_secondary": str(novel),
+            "gold_discrepant": "1" if discrepant else "0",
+            "notes": notes,
+        }
+        trial_rows.append(trial_row)
+        trial_rows_by_nct[nct_id] = trial_row
+        for label in labels:
+            outcome_rows.append(
+                {
+                    "nct_id": nct_id,
+                    "registered_id": label["registered_id"],
+                    "role": label["role"],
+                    "registered_measure": label["measure"],
+                    "registered_time_frame": label["time_frame"],
+                    "gold_category": label["category"],
+                    "notes": "",
+                }
+            )
+            report.labels[label["category"]] = report.labels.get(label["category"], 0) + 1
+
+        report.trials.append(nct_id)
+
+    if pending_oa:
+        # Full-text fetches are slow (Europe PMC can take ~60 s), so resolve them
+        # concurrently; the gold rows themselves stay deterministic.
+        unique_pmcids = sorted({pmcid for _, pmcid in pending_oa})
+        with ThreadPoolExecutor(max_workers=min(4, len(unique_pmcids))) as pool:
+            opened = dict(
+                zip(
+                    unique_pmcids,
+                    pool.map(lambda pmcid: open_access_fn(client, pmcid), unique_pmcids),
+                )
+            )
+        for nct_id, pmcid in pending_oa:
+            if opened.get(pmcid):
+                trial_rows_by_nct[nct_id]["open_access"] = "1"
+        report.open_access = sorted(
+            {nct_id for nct_id, pmcid in pending_oa if opened.get(pmcid)}
+        )
+
+    _merge_outputs(bench_dir, trial_rows, outcome_rows)
+    _write_mapping(compare_dir / MAPPING_FILENAME, mapping_rows)
+    report.low_scores = sorted(
+        [row for row in mapping_rows if row.registered_id],
+        key=lambda row: (row.score, row.nct_id, row.registered_id),
+    )[:5]
+    return report
+
+
+def _merge_outputs(
+    bench_dir: Path,
+    trial_rows: list[dict[str, str]],
+    outcome_rows: list[dict[str, str]],
+) -> None:
+    """Replace every ``source=compare`` row, keep hand-labelled ``oa_fallback`` rows."""
+    old_trials = _read_rows(bench_dir / "gold_trials.csv")
+    compare_ids = {
+        row.get("nct_id", "") for row in old_trials if row.get("source") == "compare"
+    }
+    trials = [row for row in old_trials if row.get("source") != "compare"]
+    outcomes = [
+        row
+        for row in _read_rows(bench_dir / "gold_outcomes.csv")
+        if row.get("nct_id") not in compare_ids
+    ]
+    trials.extend(trial_rows)
+    outcomes.extend(outcome_rows)
+    _write_rows(bench_dir / "gold_trials.csv", TRIALS_HEADER, trials)
+    _write_rows(bench_dir / "gold_outcomes.csv", OUTCOMES_HEADER, outcomes)
+
+
+def _print_report(report: ImportReport) -> None:
+    print(f"trials imported: {len(report.trials)}")
+    print(f"papers pinned: {len(report.pinned)}")
+    print(f"papers unresolved: {len(report.unresolved_papers)}")
+    if report.unresolved_papers:
+        print(f"  unresolved: {', '.join(report.unresolved_papers)}")
+    print(f"open access: {len(report.open_access)}")
+    if report.open_access:
+        print(f"  open access: {', '.join(report.open_access)}")
+    print(f"rows mapped: {report.mapped}, unmapped: {report.unmapped}")
+    print(
+        "labels: "
+        + ", ".join(f"{name}={count}" for name, count in sorted(report.labels.items()))
+    )
+    if report.skipped:
+        print(f"skipped sheets: {len(report.skipped)}", file=sys.stderr)
+        for study, registry_id, reason in report.skipped:
+            print(f"  {study} ({registry_id or '-'}): {reason}", file=sys.stderr)
+    if report.low_scores:
+        print("lowest-scoring mappings:", file=sys.stderr)
+        for row in report.low_scores:
+            print(
+                f"  {row.score:.2f} {row.nct_id} {row.registered_id}: "
+                f"{row.text[:70]!r} -> {row.registered_measure[:70]!r}",
+                file=sys.stderr,
+            )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--compare-dir", type=Path, default=Path(__file__).resolve().parent / "compare"
+    )
+    parser.add_argument("--bench-dir", type=Path, default=Path(__file__).resolve().parent)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    with httpx.Client() as client:
+        report = import_compare(args.compare_dir, args.bench_dir, client)
+    _print_report(report)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -23,6 +23,18 @@ PAPERS_DIR = ROOT / "data" / "papers"
 
 DRIFT_AFTER_PUBLICATION = "REGISTRY_UPDATED_AFTER_PUBLICATION"
 NEW_CATEGORIES = ("NEW_PRIMARY", "NEW_SECONDARY")
+# COMPare records whether an outcome was reported at all, not how it was reported.
+# A coarse trial collapses every "reported, but ..." verdict to REPORTED.
+COARSE_SOURCE = "compare"
+COARSE_FROM_FINE = frozenset(
+    {
+        "MATCHED_EXACT",
+        "TIMEPOINT_CHANGED",
+        "METRIC_CHANGED",
+        "PRIMARY_DEMOTED",
+        "SECONDARY_PROMOTED",
+    }
+)
 HOLDOUT_LOCK_NAME = "HOLDOUT_LOCK"
 LOCK_SLOTS = ("trialguard", "baseline")
 MIN_HOLDOUT_N = 12
@@ -87,6 +99,11 @@ class Config:
 
 def _label(value: Any) -> str:
     return str(getattr(value, "value", value))
+
+
+def _coarse_category(category: str) -> str:
+    """Collapse a fine registered-outcome verdict to COMPare's reported/not-reported."""
+    return "REPORTED" if category in COARSE_FROM_FINE else category
 
 
 def _read_csv(path: Path, required: set[str]) -> list[dict[str, str]]:
@@ -504,11 +521,13 @@ def _metrics_block(records: list[dict[str, Any]]) -> dict[str, Any] | None:
     pred_discrepant: dict[str, bool] = {}
     for record in records:
         nct_id = record["nct_id"]
+        coarse = bool(record.get("coarse"))
         for outcome in record["registered"]:
             key = f"{nct_id}:{outcome['registered_id']}"
             gold_map[key] = outcome["gold"]
             if outcome["pred"] is not None:
-                pred_map[key] = outcome["pred"]
+                pred = outcome["pred"]
+                pred_map[key] = _coarse_category(pred) if coarse else pred
         gold_counts[nct_id] = record["gold_counts"]
         pred_counts[nct_id] = record["pred_counts"]
         gold_discrepant[nct_id] = record["gold_discrepant"]
@@ -516,8 +535,27 @@ def _metrics_block(records: list[dict[str, Any]]) -> dict[str, Any] | None:
 
     outcome_report = metrics.outcome_metrics(gold_map, pred_map)
     tn, fp, fn, tp = metrics.confusion(gold_discrepant, pred_discrepant)
+    coarse_only = all(record.get("coarse") for record in records)
+    if coarse_only:
+        # COMPare does not record whether a novel outcome was primary or secondary,
+        # so all novel counts live in gold_new_secondary. Compare that with the
+        # predicted NEW_PRIMARY + NEW_SECONDARY count.
+        novel_gold = {
+            record["nct_id"]: {"NEW_SECONDARY": record["gold_new_secondary"]}
+            for record in records
+        }
+        novel_pred = {
+            record["nct_id"]: {"NEW_SECONDARY": record["pred_new_total"]}
+            for record in records
+        }
+        count_mae = metrics.count_mae(
+            novel_gold, novel_pred, categories=("NEW_SECONDARY",)
+        )
+    else:
+        count_mae = metrics.count_mae(gold_counts, pred_counts)
     return {
         "n_trials": len(records),
+        "coarse_only": coarse_only,
         "outcome": {
             "n": outcome_report.n,
             "macro_f1": outcome_report.macro_f1,
@@ -526,7 +564,7 @@ def _metrics_block(records: list[dict[str, Any]]) -> dict[str, Any] | None:
                 for category, score in outcome_report.per_category.items()
             },
         },
-        "count_mae": metrics.count_mae(gold_counts, pred_counts),
+        "count_mae": count_mae,
         "trial": {
             "n": len(records),
             "confusion": {"tn": tn, "fp": fp, "fn": fn, "tp": tp},
@@ -579,6 +617,9 @@ def run(
     for trial in selected:
         nct_id = trial["nct_id"]
         outcomes = outcomes_by_trial.get(nct_id, [])
+        # Audit the paper COMPare actually assessed (DOI/PMID when known), not
+        # whatever RESULT reference the resolver finds for the NCT id today.
+        identifier = (trial.get("doi") or trial.get("pmid") or nct_id).strip()
         pdf, pdf_problem = _pdf_for(trial, config)
         if pdf_problem:
             skipped.append({"nct_id": nct_id, "reason": pdf_problem})
@@ -594,12 +635,22 @@ def run(
                     config, selected, recorded_hash, gold_hash
                 )
             try:
-                result = audit_fn(nct_id, client=client, llm=llm, embedder=embedder, pdf=pdf)
+                result = audit_fn(
+                    identifier, client=client, llm=llm, embedder=embedder, pdf=pdf
+                )
             except Exception as exc:
                 _record_usage(usages, exc)
                 failure = f"audit failed on run {attempt + 1}: {exc}"
                 break
             _record_usage(usages, result)
+            resolved_nct = getattr(getattr(result, "ids", None), "nct_id", None)
+            if resolved_nct != nct_id:
+                # A different paper is a measurement error, never a scored outcome.
+                failure = (
+                    f"paper resolved to {resolved_nct or 'nothing'} from "
+                    f"{identifier!r}, expected {nct_id}"
+                )
+                break
             results.append(result)
         if failure is not None:
             # Any failed repeat makes the trial incomplete: it is skipped, never in
@@ -612,6 +663,13 @@ def run(
         first = results[0]
         flags = _drift_flags(first)
         registered = _registered_predictions(first.decisions)
+        coarse = trial.get("source") == COARSE_SOURCE
+        pred_counts = _predicted_counts(first.decisions, registered)
+        if coarse:
+            # COMPare's trial-level verdict is "was any primary outcome missing?".
+            pred_discrepant = "MISSING_PRIMARY" in registered.values()
+        else:
+            pred_discrepant = bool(first.discrepant)
 
         if _label(first.paper_source) == "abstract_only":
             abstract_only.append(
@@ -619,14 +677,14 @@ def run(
                     "nct_id": nct_id,
                     "journal": trial.get("journal", ""),
                     "gold_discrepant": trial["gold_discrepant"] == "1",
-                    "pred_discrepant": bool(first.discrepant),
+                    "pred_discrepant": pred_discrepant,
                     "registered": [
                         {"registered_id": row["registered_id"], "gold": row["gold_category"],
                          "pred": registered.get(row["registered_id"])}
                         for row in outcomes
                     ],
                     "gold_counts": _gold_counts(trial, outcomes),
-                    "pred_counts": _predicted_counts(first.decisions, registered),
+                    "pred_counts": pred_counts,
                     "note": "abstract_only suppresses MISSING_*; excluded from headline",
                 }
             )
@@ -641,8 +699,11 @@ def run(
             "nct_id": nct_id,
             "journal": trial.get("journal", ""),
             "paper_source": _label(first.paper_source),
+            "coarse": coarse,
             "gold_discrepant": trial["gold_discrepant"] == "1",
-            "pred_discrepant": bool(first.discrepant),
+            "pred_discrepant": pred_discrepant,
+            "gold_new_secondary": int(trial["gold_new_secondary"]),
+            "pred_new_total": pred_counts["NEW_PRIMARY"] + pred_counts["NEW_SECONDARY"],
             "drift_flags": flags,
             "registered": [
                 {
@@ -653,7 +714,7 @@ def run(
                 for row in outcomes
             ],
             "gold_counts": _gold_counts(trial, outcomes),
-            "pred_counts": _predicted_counts(first.decisions, registered),
+            "pred_counts": pred_counts,
             "usage": _usage_json(first.usage),
         }
         per_trial.append(record)
@@ -753,10 +814,11 @@ def _fmt_class(value: float | None, digits: int = 3) -> str:
 
 def _print_metrics(block: dict[str, Any]) -> None:
     trial = block["trial"]
+    count_label = "Novel-count MAE" if block.get("coarse_only") else "Count MAE"
     print(f"| N trials | {block['n_trials']} |")
     print(f"| Outcome decisions | {block['outcome']['n']} |")
     print(f"| Outcome macro-F1 | {_fmt(block['outcome']['macro_f1'])} |")
-    print(f"| Count MAE | {_fmt(block['count_mae'])} |")
+    print(f"| {count_label} | {_fmt(block['count_mae'])} |")
     print(f"| Balanced accuracy | {_fmt_class(trial['balanced_accuracy'])} |")
     print(f"| MCC | {_fmt_class(trial['mcc'])} |")
 

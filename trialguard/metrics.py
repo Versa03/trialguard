@@ -17,8 +17,13 @@ CATEGORIES: tuple[str, ...] = (
     "NEW_SECONDARY",
 )
 
+# COMPare only records whether an outcome was reported at all, so its gold rows use
+# the coarse REPORTED label instead of the fine registered-outcome categories.
+REPORTED = "REPORTED"
+FINE_CATEGORIES: tuple[str, ...] = CATEGORIES
+
 # A gold row labels one registered outcome, so it can only ever hold one of these.
-REGISTERED_CATEGORIES: tuple[str, ...] = CATEGORIES[:7]
+REGISTERED_CATEGORIES: tuple[str, ...] = CATEGORIES[:7] + (REPORTED,)
 
 OUTCOME_CATEGORIES: tuple[str, ...] = REGISTERED_CATEGORIES
 
@@ -113,7 +118,7 @@ def category_counts(categories: Iterable[str]) -> dict[str, int]:
 def count_mae(
     gold_by_trial: Mapping[str, Mapping[str, int]],
     pred_by_trial: Mapping[str, Mapping[str, int]],
-    categories: Sequence[str] = CATEGORIES,
+    categories: Sequence[str] = FINE_CATEGORIES,
 ) -> float:
     """Mean absolute count error per trial and category (missing counts are zero).
 
