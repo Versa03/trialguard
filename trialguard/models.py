@@ -139,6 +139,7 @@ class Decision(Frozen):
     registered_id: str | None = None
     reported_index: int | None = None
     trace: ScoreTrace | None = None
+    absorbed: tuple[int, ...] = ()  # reported indices that are extra registered timepoints of this outcome
 
 
 class Usage(Frozen):

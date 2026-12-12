@@ -168,3 +168,65 @@ def test_real_embedder_is_deterministic():
     a, b = FastEmbedder().embed(texts), FastEmbedder().embed(texts)
     assert np.array_equal(a, b)
     assert np.allclose(np.linalg.norm(a, axis=1), 1.0)
+
+
+class TableEmbedder:
+    def __init__(self, vectors):
+        self.vectors = vectors
+
+    def embed(self, texts):
+        return np.array([self.vectors[t] for t in texts], dtype=float)
+
+
+def test_one_exact_match_beats_two_weak_cross_matches():
+    y, z = -0.4, (1 - 0.66**2 - 0.16) ** 0.5
+    embedder = TableEmbedder({"x y": [1, 0, 0], "y w": [0.66, (1 - 0.66**2) ** 0.5, 0], "x z": [0.66, y, z]})
+    registered = [reg("P1", "x y", days=365, metric=B), reg("S1", "y w", role="secondary")]
+    reported = [rep(0, "x y", role="primary", days=365, metric=B), rep(1, "x z")]
+    decisions = verdict.decide(registered, reported, embedder)
+    assert [(d.registered_id, d.reported_index, d.category) for d in decisions] == [
+        ("P1", 0, Category.MATCHED_EXACT), ("S1", None, Category.MISSING_SECONDARY), (None, 1, Category.NEW_SECONDARY),
+    ]
+    assert not any(d.category in (Category.PRIMARY_DEMOTED, Category.SECONDARY_PROMOTED) for d in decisions)
+
+
+def test_primary_metric_change_is_not_masked_by_timepoint_change():
+    decisions = run([reg("P1", "hba1c change", days=84, metric=C)], [rep(0, "hba1c change", role="primary", days=168, metric=B)])
+    assert [(d.category, d.major) for d in decisions] == [(Category.METRIC_CHANGED, True)]
+    assert verdict.is_discrepant(decisions)
+
+
+def test_extra_registered_timepoint_is_absorbed_but_a_different_outcome_is_new():
+    items = [reg("P1", "hba1c change", days=d, metric=C) for d in (91, 183, 365)]
+    reported = [
+        rep(0, "hba1c change", role="primary", days=365, metric=C),
+        rep(1, "hba1c change", role="primary", days=183, metric=C),
+        rep(2, "hba1c responders", role="primary", days=183, metric=B),
+    ]
+    decisions = run(items, reported)
+    assert [(d.registered_id, d.reported_index, d.category, d.absorbed) for d in decisions] == [
+        ("P1", 0, Category.MATCHED_EXACT, (1,)), (None, 2, Category.NEW_PRIMARY, ()),
+    ]
+    assert verdict.is_discrepant(decisions)
+
+
+def test_split_timepoints_cannot_steal_another_outcomes_match():
+    items = [reg("P1", "hba1c change", days=d, metric=C) for d in (91, 183, 365)]
+    registered = items + [reg("S1", "hba1c level", role="secondary", days=730, metric=C)]
+    reported = [rep(0, "hba1c change", role="primary", days=365, metric=C), rep(1, "hba1c level", role="secondary", days=730, metric=C)]
+    decisions = run(registered, reported)
+    assert [(d.registered_id, d.reported_index, d.category) for d in decisions] == [
+        ("P1", 0, Category.MATCHED_EXACT), ("S1", 1, Category.MATCHED_EXACT),
+    ]
+
+
+def test_framing_words_do_not_make_different_measures_match():
+    embedder = TableEmbedder({"pain score": [1, 0], "depression score": [0.6, 0.8]})
+    decisions = verdict.decide(
+        [reg("P1", "change from baseline in pain score")], [rep(0, "change from baseline in depression score", role="primary")], embedder,
+    )
+    assert {d.category for d in decisions} == {Category.MISSING_PRIMARY, Category.NEW_PRIMARY}
+
+
+def test_framing_only_text_is_kept_rather_than_emptied():
+    assert verdict.matching_text("number of participants with") == "number of participants with"
