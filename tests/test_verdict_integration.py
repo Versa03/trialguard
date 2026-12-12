@@ -136,3 +136,65 @@ def test_more_framing_patterns_do_not_create_matches(embedder, a, b):
 def test_rate_of_is_framing_but_heart_rate_is_a_measure():
     assert verdict.matching_text("rate of infection") == "infection"
     assert verdict.matching_text("heart rate of at least 100 bpm") == "heart rate of at least 100 bpm"
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("PASI 75 response", "PASI 90 response"),
+        ("Proportion of patients with HbA1c < 7.0%", "Proportion of patients with HbA1c < 6.5%"),
+        ("Proportion of participants with >= 5% weight loss", "Proportion of participants with >= 10% weight loss"),
+        ("ACR 20 response", "ACR 50 response"),
+        ("Grade 3 adverse events", "Grade 4 adverse events"),
+    ],
+)
+def test_thresholds_inside_a_measure_keep_it_distinct(embedder, a, b):
+    decisions = verdict.decide(registered(a), [reported(b, role="primary")], embedder)
+    assert Category.MATCHED_EXACT not in categories(decisions)
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "measure, other",
+    [
+        ("Proportion of participants with >= 5% weight loss", "Proportion of participants with >= 10% weight loss"),
+        ("Proportion of patients with HbA1c < 7.0%", "Proportion of patients with HbA1c < 6.5%"),
+    ],
+)
+def test_a_different_threshold_is_never_absorbed_as_a_sibling_timepoint(embedder, measure, other):
+    reg = registered(measure, time_frame="at 12 and 24 weeks")
+    reports = [reported(measure, 0, role="primary", timepoint="12 weeks"), reported(other, 1, role="primary", timepoint="24 weeks")]
+    decisions = verdict.decide(reg, reports, embedder)
+    assert all(d.absorbed == () for d in decisions)
+    assert verdict.is_discrepant(decisions)
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("Number of Participants From Randomisation to First Occurrence of Non-fatal Myocardial Infarction",
+         "Number of Participants From Randomisation to First Occurrence of Non-fatal Stroke"),
+        ("Number of Participants From Randomisation to First Occurrence of Coronary Revascularisation",
+         "Number of Participants From Randomisation to First Occurrence of Unstable Angina Requiring Hospitalisation"),
+        ("Change from baseline to 12 weeks in systolic blood pressure", "Change from baseline to 12 weeks in blood glucose"),
+        ("Change in body weight at 24 weeks", "Change in HbA1c at 24 weeks"),
+    ],
+)
+def test_live_ctgov_framing_and_timepoint_phrases_do_not_create_matches(embedder, a, b):
+    assert not matches(embedder, a, b)
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("change from baseline to 12 weeks in systolic blood pressure", "systolic blood pressure"),
+        ("pasi 75 response at week 16", "pasi 75 response"),
+        ("hba1c < 6.5% at 12-month follow-up", "hba1c < 6.5%"),
+        ("pain over 24 weeks", "pain"),
+        ("adverse events during weeks 4 and 12", "adverse events"),
+    ],
+)
+def test_matching_text_strips_timepoints_but_keeps_measure_numbers(text, expected):
+    assert verdict.matching_text(text) == expected

@@ -45,16 +45,37 @@ FRAMING = re.compile(
     r"|(?<!heart )(?<!respiratory )(?<!filtration )(?<!clearance )(?<!flow )(?<!pulse )\brate of "
     rf"(?:participants|patients|subjects)?(?: {PARTICIPLE})?"
     r"|\btime to (?:first )?"
+    r"|\bfrom randomi[sz]ation(?: to (?:the )?(?:first )?(?:occurrence of )?)?"
     rf"|\b(?:participants|patients|subjects) {PARTICIPLE}\b"
     r"|\b(?:mean|median)\b"
 )
 FRAMING_TOKENS = frozenset(
     {"mean", "median", "change", "baseline", "number", "proportion", "percentage", "percent", "incidence",
      "occurrence", "frequency", "participants", "patients", "subjects", "people", "individuals", "time", "first",
-     "patient", "participant", "subject", "individual", "person",
+     "patient", "participant", "subject", "individual", "person", "randomisation", "randomization", "occurrence",
      "score", "scores", "scale", "scales", "index", "level", "levels", "value", "values",
      "experiencing", "achieving", "reporting", "developing", "having", "requiring",
      "from", "in", "of", "with", "who", "had", "experienced", "at", "to", "the", "a", "an", "by", "for", "and", "or"}
+)
+
+
+# Qualifiers shared by unrelated events ("non-fatal MI" vs "non-fatal stroke"): overlap in these alone is not
+# evidence of the same measure. Opposite qualifiers on one measure are the FR-5 conflict rules' job.
+MODIFIERS = frozenset(
+    {"nonfatal", "fatal", "serious", "nonserious", "severe", "mild", "moderate", "total", "acute", "chronic",
+     "major", "minor", "any", "all", "overall", "new", "recurrent", "first", "incident", "clinical", "clinically",
+     "significant", "symptomatic", "asymptomatic", "confirmed", "documented", "cumulative", "non"}
+)
+CONNECTIVES = frozenset({"in", "of", "at", "to", "for", "with", "from", "by", "on", "over", "during", "and", "or", "the"})
+UNIT = r"(?:hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)"
+NUM = r"\d+(?:\.\d+)?"
+NUM_LIST = rf"{NUM}(?:\s*(?:,|and|or|&|to|-)\s*{NUM})*"
+# Timepoints are compared through timepoint_days; left in the measure text they make two different measures
+# share words, and stripping bare digits instead would merge thresholds such as "PASI 75" and "PASI 90".
+TIMEPOINT = re.compile(
+    rf"\b(?:(?:at|to|over|through|by|after|within|during|until|up to)\s+)?"
+    rf"(?:{UNIT}\s*{NUM_LIST}|{NUM_LIST}[\s-]*{UNIT}\b(?:\s*(?:post\w*|after \w+))?)"
+    r"|\b(?:follow[- ]?up|baseline)\b"
 )
 
 
@@ -63,25 +84,23 @@ class Embedder(Protocol):
 
 
 def matching_text(text: str) -> str:
-    stripped = " ".join(FRAMING.sub(" ", text).split())
-    return stripped or text
+    """The measure itself: framing and timepoint phrases removed, the original kept if nothing is left."""
+    words = TIMEPOINT.sub(" ", FRAMING.sub(" ", text)).split()
+    while words and words[0] in CONNECTIVES:
+        words.pop(0)
+    while words and words[-1] in CONNECTIVES:
+        words.pop()
+    return " ".join(words) or text
 
 
-def matching_tokens(tokens: frozenset[str]) -> frozenset[str]:
-    return (tokens - FRAMING_TOKENS) or tokens
-
-
-TIME_WORDS = re.compile(r"^(?:\d+(?:\.\d+)?|days?|weeks?|months?|years?|hours?|wks?|mos?|yrs?|baseline|post|after|up)$")
-
-
-def measure_tokens(tokens: frozenset[str]) -> frozenset[str]:
-    """Tokens naming what was measured: no framing and no timepoint words, for comparing two reports of one measure."""
-    return frozenset(t for t in matching_tokens(tokens) if not TIME_WORDS.match(t))
+def measure_tokens(o: CanonicalOutcome) -> frozenset[str]:
+    """Tokens naming what was measured: no framing and no timepoint phrase, numbers that are part of it kept."""
+    return canon._tokens(matching_text(o.text)) - FRAMING_TOKENS
 
 
 def scoring_tokens(o: CanonicalOutcome) -> frozenset[str]:
     """Measure tokens, minus "rate" when it was only the framing in "rate of X" (but kept in "heart rate")."""
-    tokens = measure_tokens(o.tokens)
+    tokens = measure_tokens(o)
     if "rate" in tokens and "rate" not in matching_text(o.text).split():
         tokens = tokens - {"rate"}
     return tokens or o.tokens
@@ -89,6 +108,9 @@ def scoring_tokens(o: CanonicalOutcome) -> frozenset[str]:
 
 def lexical_f1(a: frozenset[str], b: frozenset[str]) -> float:
     if not a or not b:
+        return 0.0
+    heads_a, heads_b = a - MODIFIERS, b - MODIFIERS
+    if heads_a and heads_b and not heads_a & heads_b:
         return 0.0
     return 2 * len(a & b) / (len(a) + len(b))
 
@@ -219,7 +241,7 @@ def is_sibling_timepoint(
     rep, twin, reg = reported[j], reported[j0], registered[i0]
     if rep.role not in ("unspecified", reg.role) or rep.timepoint_days is None:
         return False
-    if measure_tokens(rep.tokens) != measure_tokens(twin.tokens):
+    if measure_tokens(rep) != measure_tokens(twin):
         return False
     if metric_changed(twin, rep) or metric_changed(reg, rep):
         return False
