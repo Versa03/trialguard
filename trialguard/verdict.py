@@ -336,7 +336,8 @@ def restatements(
 ) -> dict[str, list[int]]:
     """Unexplained reports that restate exactly one matched report.
 
-    A report restating several matched outcomes is ambiguous and stays visible, so the verdict never depends on
+    A copy whose metric contradicts the registered one is a different outcome, even when the matched report left
+    its metric unstated. A report restating several matched outcomes is ambiguous and stays visible, so the verdict never depends on
     registry order. When the copies of one outcome declare conflicting explicit roles, only the role-less copies are
     folded in; the copies carrying a role stay visible as NEW, so the conflict is surfaced.
     """
@@ -344,7 +345,7 @@ def restatements(
     for j in unexplained:
         for s, (i0, j0) in matches.items():
             days = [registered[i].timepoint_days for i in groups[s]]
-            if is_restatement(reported[j], reported[j0], days):
+            if is_restatement(reported[j], reported[j0], days) and not metric_changed(registered[i0], reported[j]):
                 owners.setdefault(j, []).append(s)
     found: dict[str, list[int]] = {s: [] for s in matches}
     for j, owned in owners.items():

@@ -350,3 +350,17 @@ def test_a_report_at_an_unregistered_timepoint_is_not_folded_into_a_timeless_mat
     reps = [reported("HbA1c", 0, "primary"), reported("HbA1c", 1, "unspecified", "26 weeks")]
     decisions = verdict.decide(registered("HbA1c", "primary", "12 weeks"), reps, embedder)
     assert (None, 1, Category.NEW_SECONDARY) in categories(decisions)
+
+
+@needs_model
+def test_a_copy_whose_metric_contradicts_the_registry_keeps_its_new_primary(embedder):
+    reps = [reported("stroke", 0, "primary"), reported("stroke", 1, "primary", metric="time to event")]
+    decisions = verdict.decide(registered("Proportion of patients with stroke"), reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.NEW_PRIMARY)]
+
+
+@needs_model
+def test_a_copy_whose_metric_contradicts_the_registry_does_not_lend_its_role(embedder):
+    reps = [reported("stroke", 0), reported("time to first stroke", 1, "secondary", metric="time to event")]
+    decisions = verdict.decide(registered("Proportion of patients with stroke"), reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
