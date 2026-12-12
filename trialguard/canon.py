@@ -714,6 +714,8 @@ def _is_analysis(text: str) -> bool:
         p_value = nxt == "p" and (after == "value" or after[:1].isdigit())
         if w in _ARM_WORDS and not p_value and (len(nxt) == 1 or nxt[0].isdigit() or nxt in _NUMBER_WORDS):
             return False
+        if nxt in _ARM_WORDS and w == "test":  # "vs test group" names an arm
+            return False
     # P-values ("Friedman, p = 0.003") are numbers; on their own ("week 12 vs 24") they compare timepoints, which is
     # not an analysis annotation.
     labelled = "statisticaltest" in words or bool(_ARM_WORDS & set(words))

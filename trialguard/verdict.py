@@ -276,9 +276,8 @@ def _timed_trial_detail(match: re.Match[str]) -> str:
 
 def _timepoint_token(match: re.Match[str]) -> str:
     # Hours are kept at hour resolution: canon rounds them to days, and "2 hours" is not "24 hours".
-    hours = re.findall(r"(\d+(?:\.\d+)?)\s*(?:h|hrs?|hours?)\b", match.group(0), re.IGNORECASE)
-    if hours:
-        return f" tph{'x'.join(hours)} "
+    if re.search(r"\d\s*h\b|\b(?:hrs?|hours?)\b", match.group(0), re.IGNORECASE):
+        return f" tph{'x'.join(re.findall(r'\d+(?:\.\d+)?', match.group(0)))} "
     days = canon.timepoint_days(match.group(0))
     return f" tp{'x'.join(map(str, days))} " if days else match.group(0)
 

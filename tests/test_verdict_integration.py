@@ -782,6 +782,13 @@ def test_the_demo_arms_stay_missing_when_the_paper_reports_neither_time_trial():
         ("response rate vs Group P", "response rate"),
         ("response rate (Group A vs. Group B)", "response rate vs. Group B"),
         ("pain at baseline", "pain"),
+        ("pain at hour 2", "pain at hour 24"),
+        ("pain at hr 2", "pain at hr 24"),
+        ("pain over 0 to 24 hours", "pain at 24 hours"),
+        ("pain at 2 to 6 hours", "pain at 6 hours"),
+        ("pain at 2 and 4 hours", "pain at 4 hours"),
+        ("response rate vs test group", "response rate"),
+        ("response rate vs the test group", "response rate"),
     ],
 )
 def test_distinct_hours_arms_and_baseline_stay_distinct_measures(a, b):
