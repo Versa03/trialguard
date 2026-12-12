@@ -672,12 +672,24 @@ def test_generic_measure_without_description_is_kept() -> None:
     ("raw", "expected"),
     [
         ("Modified Rankin Scale (MRS) score", "modified rankin scale"),
+        ("mRS score at day 90", "modified rankin scale"),
         ("daily accelerometer units", "daily accelerometry units"),
-        ("reduction in LDL-C level", "change in ldl cholesterol level"),
+        ("reduction in LDL-C level", "reduction in ldl cholesterol level"),
         ("objective response rate", "response rate"),
-        ("quality of life (FKSI-DRS)", "disease related symptoms"),
+        ("quality of life (FKSI-DRS)", "fksi drs"),
     ],
 )
 def test_reported_outcome_synonyms_canonicalize(raw: str, expected: str) -> None:
     item = reported(raw)
     assert expected in item.text
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Relative risk reduction in cardiovascular mortality",
+        "Absolute risk reduction in all-cause mortality",
+    ],
+)
+def test_risk_reduction_stays_binary(raw: str) -> None:
+    assert metric_class(raw) is MetricClass.BINARY

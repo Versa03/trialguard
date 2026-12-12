@@ -477,6 +477,20 @@ def test_absorbed_indices_are_not_new_outcomes() -> None:
     assert counts["NEW_PRIMARY"] == 1
 
 
+def test_reported_non_endpoint_is_not_a_novel_outcome() -> None:
+    decision = SimpleNamespace(
+        category=Category.REPORTED_NON_ENDPOINT,
+        registered_id=None,
+        reported_index=3,
+        absorbed=(),
+    )
+    counts = runner._predicted_counts([decision], {"P1": "MATCHED_EXACT"})
+    assert counts["NEW_PRIMARY"] == 0
+    assert counts["NEW_SECONDARY"] == 0
+    keys = runner._outcome_keys("NCT1", [decision])
+    assert not any(key.startswith("NCT1:cat:") for key in keys)
+
+
 def test_stability_covers_new_counts_and_trial_verdicts(tmp_path: Path) -> None:
     _write_gold(
         tmp_path,

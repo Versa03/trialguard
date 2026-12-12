@@ -65,6 +65,7 @@ REPORTED = [
     rep(4, "pressure blood", metric=B),
     rep(5, "fatigue severity", role="primary"),
     rep(6, "nausea episodes"),
+    rep(7, "infusion site reaction").model_copy(update={"kind": "safety_event"}),
 ]
 EXPECTED = {
     ("P1", 0): Category.MATCHED_EXACT,
@@ -76,10 +77,11 @@ EXPECTED = {
     ("S3", None): Category.MISSING_SECONDARY,
     (None, 5): Category.NEW_PRIMARY,
     (None, 6): Category.NEW_SECONDARY,
+    (None, 7): Category.REPORTED_NON_ENDPOINT,
 }
 
 
-def test_synthetic_fixture_triggers_all_nine_categories():
+def test_synthetic_fixture_triggers_all_categories():
     decisions = run(REGISTERED, REPORTED)
     assert {(d.registered_id, d.reported_index): d.category for d in decisions} == EXPECTED
     assert {d.category for d in decisions} == set(Category)
@@ -232,7 +234,7 @@ def test_framing_only_text_is_kept_rather_than_emptied():
     assert verdict.matching_text("number of participants with") == "number of participants with"
 
 
-def test_only_endpoint_kind_can_be_new():
+def test_non_endpoint_kind_is_reported_not_hidden():
     registered = [reg("P1", "mortality all cause")]
     reported = [
         rep(0, "fatigue").model_copy(update={"kind": "safety_event"}),
@@ -240,10 +242,27 @@ def test_only_endpoint_kind_can_be_new():
         rep(2, "nausea episodes"),
     ]
     decisions = run(registered, reported)
-    assert [(d.registered_id, d.reported_index, d.category) for d in decisions] == [
-        ("P1", None, Category.MISSING_PRIMARY),
-        (None, 2, Category.NEW_SECONDARY),
+    assert [(d.registered_id, d.reported_index, d.category, d.major) for d in decisions] == [
+        ("P1", None, Category.MISSING_PRIMARY, True),
+        (None, 0, Category.REPORTED_NON_ENDPOINT, False),
+        (None, 1, Category.REPORTED_NON_ENDPOINT, False),
+        (None, 2, Category.NEW_SECONDARY, False),
     ]
+
+
+def test_kind_never_hides_a_reported_primary():
+    registered = [reg("P1", "mortality all cause")]
+    reported = [
+        rep(0, "stroke any", role="primary").model_copy(update={"kind": "safety_event"}),
+        rep(1, "myocardial infarction", role="primary").model_copy(update={"kind": "subgroup"}),
+    ]
+    decisions = run(registered, reported)
+    new = [d for d in decisions if d.reported_index is not None]
+    assert [(d.reported_index, d.category, d.major) for d in new] == [
+        (0, Category.NEW_PRIMARY, True),
+        (1, Category.NEW_PRIMARY, True),
+    ]
+    assert verdict.is_discrepant(decisions)
 
 
 def test_tagged_report_can_still_match_a_registered_outcome():

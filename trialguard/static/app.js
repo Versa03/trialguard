@@ -23,6 +23,7 @@ const CATEGORY_LABEL = {
   MISSING_SECONDARY: "Missing · secondary",
   NEW_PRIMARY: "New · primary",
   NEW_SECONDARY: "New · secondary",
+  REPORTED_NON_ENDPOINT: "Reported · non-endpoint",
 };
 
 const SOURCE_LABEL = {
