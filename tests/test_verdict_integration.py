@@ -8,12 +8,13 @@ from trialguard.models import AlignedOutcome, Category, ExtractedOutcome, Regist
 needs_model = pytest.mark.skipif(not os.environ.get("TRIALGUARD_EMBED_TESTS"), reason="loads the ONNX model")
 
 
-def registered(measure, role="primary", time_frame=""):
-    return list(canon.canonicalize_registered(RegisteredOutcome(id="P1", role=role, measure=measure, time_frame=time_frame)))
+def registered(measure, role="primary", time_frame="", sid=None):
+    sid = sid or ("P1" if role == "primary" else "S1")
+    return list(canon.canonicalize_registered(RegisteredOutcome(id=sid, role=role, measure=measure, time_frame=time_frame)))
 
 
-def reported(measure, index=0, role="unspecified", timepoint=None):
-    outcome = ExtractedOutcome(measure=measure, reported_role=role, timepoint_raw=timepoint, quote="q", section="results")
+def reported(measure, index=0, role="unspecified", timepoint=None, metric=None):
+    outcome = ExtractedOutcome(measure=measure, reported_role=role, timepoint_raw=timepoint, metric=metric, quote="q", section="results")
     return canon.canonicalize_reported(AlignedOutcome(outcome=outcome, quote_score=100), index)
 
 
@@ -66,6 +67,9 @@ def test_real_pipeline_end_to_end_is_byte_identical(embedder):
     reps = [reported("glycated hemoglobin change from baseline", 0, "primary", "26 weeks"), reported("Diastolic blood pressure", 1, "secondary", "26 weeks")]
     runs = {"".join(d.model_dump_json() for d in verdict.decide(regs, reps, embedder)) for _ in range(5)}
     assert len(runs) == 1
+    assert [(d.registered_id, d.category) for d in verdict.decide(regs, reps, embedder)] == [
+        ("P1", Category.MATCHED_EXACT), ("S1", Category.MISSING_SECONDARY), (None, Category.NEW_SECONDARY),
+    ]
 
 
 class ExactTextEmbedder:
@@ -79,3 +83,56 @@ class ExactTextEmbedder:
 def test_real_conflict_rules_veto_inside_decide():
     decisions = verdict.decide(registered("Systolic blood pressure"), [reported("Diastolic blood pressure", role="primary")], ExactTextEmbedder())
     assert {d.category for d in decisions} == {Category.MISSING_PRIMARY, Category.NEW_PRIMARY}
+
+
+def categories(decisions):
+    return [(d.registered_id, d.reported_index, d.category) for d in decisions]
+
+
+@needs_model
+@pytest.mark.parametrize("time_frame, t0, t1", [("at 3, 6 and 12 months", "12 months", "6 months"), ("52 weeks", "52 weeks", "52 weeks")])
+def test_a_primary_report_is_never_absorbed_into_a_secondary_outcome(embedder, time_frame, t0, t1):
+    regs = registered("mean change from baseline in HbA1c", "secondary", time_frame)
+    reps = [reported("mean change from baseline in HbA1c", 0, "secondary", t0, "mean"),
+            reported("mean change from baseline in HbA1c", 1, "primary", t1, "mean")]
+    decisions = verdict.decide(regs, reps, embedder)
+    assert verdict.is_discrepant(decisions)
+    assert all(1 not in d.absorbed for d in decisions)
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "first, second, metric",
+    [
+        ("mean change from baseline in HbA1c", "change in HbA1c", "mean"),
+        ("mean change from baseline in HbA1c", "glycated hemoglobin", "mean"),
+        ("HbA1c", "HbA1c", None),
+        ("change in HbA1c at 52 weeks", "change in HbA1c at 24 weeks", "mean"),
+    ],
+)
+def test_reworded_report_at_another_registered_timepoint_is_absorbed(embedder, first, second, metric):
+    regs = registered("mean change from baseline in HbA1c", "primary", "at 12, 24 and 52 weeks")
+    reps = [reported(first, 0, "primary", "52 weeks", "mean"), reported(second, 1, "primary", "24 weeks", metric)]
+    decisions = verdict.decide(regs, reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT)]
+    assert decisions[0].absorbed == (1,)
+    assert not verdict.is_discrepant(decisions)
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("rate of mortality", "rate of infection"),
+        ("change from baseline to week 12 in pain", "change from baseline to week 12 in depression"),
+        ("percentage of patients experiencing headache", "percentage of patients experiencing nausea"),
+        ("patients achieving remission", "patients achieving response"),
+    ],
+)
+def test_more_framing_patterns_do_not_create_matches(embedder, a, b):
+    assert not matches(embedder, a, b)
+
+
+def test_rate_of_is_framing_but_heart_rate_is_a_measure():
+    assert verdict.matching_text("rate of infection") == "infection"
+    assert verdict.matching_text("heart rate of at least 100 bpm") == "heart rate of at least 100 bpm"

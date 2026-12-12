@@ -35,13 +35,17 @@ MAJOR = {
 
 # How an outcome is summarised, not what was measured. Left in, it makes "change from baseline in pain score"
 # and "change from baseline in depression score" look alike to both the token overlap and the embedding.
+PARTICIPLE = r"(?:with|who (?:had|experienced)|experiencing|achieving|reporting|developing|having|requiring)"
 FRAMING = re.compile(
-    r"\b(?:mean |median |percent(?:age)? |absolute |relative )?change (?:from baseline )?(?:in |of )?"
-    r"|\bfrom baseline\b"
-    r"|\b(?:number|proportion|percent(?:age)?|rate|incidence|occurrence|frequency) of "
-    r"(?:participants|patients|subjects|people|individuals)?(?: with| who (?:had|experienced))?"
+    r"\b(?:mean |median |percent(?:age)? |absolute |relative )?change (?:from baseline )?"
+    r"(?:(?:to|at) (?:week|month|day|year)s? \d+ )?(?:in |of )?"
+    r"|\bfrom baseline(?: (?:to|at) (?:week|month|day|year)s? \d+)?\b"
+    r"|\b(?:number|proportion|percent(?:age)?|incidence|occurrence|frequency) of "
+    rf"(?:participants|patients|subjects|people|individuals)?(?: {PARTICIPLE})?"
+    r"|(?<!heart )(?<!respiratory )(?<!filtration )(?<!clearance )(?<!flow )(?<!pulse )\brate of "
+    rf"(?:participants|patients|subjects)?(?: {PARTICIPLE})?"
     r"|\btime to (?:first )?"
-    r"|\b(?:participants|patients|subjects) (?:with|who (?:had|experienced))\b"
+    rf"|\b(?:participants|patients|subjects) {PARTICIPLE}\b"
     r"|\b(?:mean|median)\b"
 )
 FRAMING_TOKENS = frozenset(
@@ -49,6 +53,7 @@ FRAMING_TOKENS = frozenset(
      "occurrence", "frequency", "participants", "patients", "subjects", "people", "individuals", "time", "first",
      "patient", "participant", "subject", "individual", "person",
      "score", "scores", "scale", "scales", "index", "level", "levels", "value", "values",
+     "experiencing", "achieving", "reporting", "developing", "having", "requiring",
      "from", "in", "of", "with", "who", "had", "experienced", "at", "to", "the", "a", "an", "by", "for", "and", "or"}
 )
 
@@ -64,6 +69,22 @@ def matching_text(text: str) -> str:
 
 def matching_tokens(tokens: frozenset[str]) -> frozenset[str]:
     return (tokens - FRAMING_TOKENS) or tokens
+
+
+TIME_WORDS = re.compile(r"^(?:\d+(?:\.\d+)?|days?|weeks?|months?|years?|hours?|wks?|mos?|yrs?|baseline|post|after|up)$")
+
+
+def measure_tokens(tokens: frozenset[str]) -> frozenset[str]:
+    """Tokens naming what was measured: no framing and no timepoint words, for comparing two reports of one measure."""
+    return frozenset(t for t in matching_tokens(tokens) if not TIME_WORDS.match(t))
+
+
+def scoring_tokens(o: CanonicalOutcome) -> frozenset[str]:
+    """Measure tokens, minus "rate" when it was only the framing in "rate of X" (but kept in "heart rate")."""
+    tokens = measure_tokens(o.tokens)
+    if "rate" in tokens and "rate" not in matching_text(o.text).split():
+        tokens = tokens - {"rate"}
+    return tokens or o.tokens
 
 
 def lexical_f1(a: frozenset[str], b: frozenset[str]) -> float:
@@ -96,7 +117,7 @@ def role_bonus(reg: CanonicalOutcome, rep: CanonicalOutcome) -> float:
 
 
 def score_pair(reg: CanonicalOutcome, rep: CanonicalOutcome, cosine: float) -> ScoreTrace:
-    lex = round(lexical_f1(matching_tokens(reg.tokens), matching_tokens(rep.tokens)), PRECISION)
+    lex = round(lexical_f1(scoring_tokens(reg), scoring_tokens(rep)), PRECISION)
     cos = round(float(cosine), PRECISION)
     base = round(LEXICAL_WEIGHT * lex + COSINE_WEIGHT * cos, PRECISION)
     tp, mt, rl = timepoint_bonus(reg, rep), metric_bonus(reg, rep), role_bonus(reg, rep)
@@ -186,12 +207,21 @@ def assign(groups: dict[str, list[int]], n_reported: int, traces: list[list[Scor
 
 
 def is_sibling_timepoint(
-    j: int, matched_j: int, items: list[int], registered: Sequence[CanonicalOutcome],
+    j: int, matched: tuple[int, int], items: list[int], registered: Sequence[CanonicalOutcome],
     reported: Sequence[CanonicalOutcome], traces: list[list[ScoreTrace]],
 ) -> bool:
-    """The same reported measure and metric as the matched report, at another timepoint the registry also lists."""
-    rep, twin = reported[j], reported[matched_j]
-    if rep.tokens != twin.tokens or rep.metric_class is not twin.metric_class or rep.timepoint_days is None:
+    """The measure of the matched report, reported again at a timepoint the registry also lists for this outcome.
+
+    It must not carry a role the registry did not give the outcome: a report the paper calls primary is never
+    folded into a registered secondary outcome, or a promotion would disappear.
+    """
+    i0, j0 = matched
+    rep, twin, reg = reported[j], reported[j0], registered[i0]
+    if rep.role not in ("unspecified", reg.role) or rep.timepoint_days is None:
+        return False
+    if measure_tokens(rep.tokens) != measure_tokens(twin.tokens):
+        return False
+    if metric_changed(twin, rep) or metric_changed(reg, rep):
         return False
     return any(
         matchable(traces[i][j])
@@ -224,8 +254,8 @@ def decide(
     for j in range(len(reported)):
         if j in explained:
             continue
-        for s, (_, j0) in matches.items():
-            if is_sibling_timepoint(j, j0, groups[s], registered, reported, traces):
+        for s, matched in matches.items():
+            if is_sibling_timepoint(j, matched, groups[s], registered, reported, traces):
                 absorbed[s].append(j)
                 explained.add(j)
                 break
