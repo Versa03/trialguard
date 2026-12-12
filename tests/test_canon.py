@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from trialguard.canon import (
+    _inline_acronym_definitions,
     _singular,
     canonicalize_registered,
     canonicalize_reported,
@@ -693,3 +694,82 @@ def test_reported_outcome_synonyms_canonicalize(raw: str, expected: str) -> None
 )
 def test_risk_reduction_stays_binary(raw: str) -> None:
     assert metric_class(raw) is MetricClass.BINARY
+
+
+def test_inline_acronym_definition_expands_the_registered_measure() -> None:
+    # NCT01372748 S1: the registry defines MRS in the description while the
+    # measure and the paper only ever say the acronym / "modified Rankin scale".
+    item = canonicalize_registered(
+        RegisteredOutcome(
+            id="S1",
+            role="secondary",
+            measure="Percentage of Participants Scoring at or Below a 3 on the MRS Scale",
+            description=(
+                "Neurologic status at discharge will be assessed using the "
+                "modified Rankin Score (MRS). A higher value indicates a worse outcome."
+            ),
+            time_frame="until discharge",
+        )
+    )[0]
+    assert "modified rankin score scale" in item.text
+    assert "mrs" not in item.tokens
+
+
+def test_inline_acronym_definition_collects_small_words() -> None:
+    assert _inline_acronym_definitions("Health-related quality of life (QOL)") == {
+        "QOL": "quality of life"
+    }
+    assert _inline_acronym_definitions(
+        "FACT score",
+        "Health-related quality of life was measured with the Functional Assessment of Cancer Therapy (FACT)",
+    ) == {"FACT": "Functional Assessment of Cancer Therapy"}
+
+
+def test_inline_acronym_definition_ignores_non_acronym_parentheticals() -> None:
+    assert (
+        _inline_acronym_definitions(
+            "response rate",
+            "measured in 120 patients (n=120) at week 12 (95% CI) for the primary endpoint (primary)",
+        )
+        == {}
+    )
+
+
+def test_inline_acronym_without_a_long_form_is_not_expanded() -> None:
+    outcome = RegisteredOutcome(
+        id="S1",
+        role="secondary",
+        measure="XYZ score at week 12",
+        description="the quick brown fox jumps over (XYZ)",
+    )
+    item = canonicalize_registered(outcome)[0]
+    assert "xyz" in item.tokens
+    assert "quick" not in item.tokens
+
+
+def test_inline_acronym_definitions_do_not_leak_across_outcomes() -> None:
+    defined = canonicalize_registered(
+        RegisteredOutcome(
+            id="S1",
+            role="secondary",
+            measure="MRS score",
+            description="neurologic status using the modified Rankin Score (MRS)",
+        )
+    )[0]
+    bare = canonicalize_registered(
+        RegisteredOutcome(id="S2", role="secondary", measure="MRS score")
+    )[0]
+    assert "modified rankin score" in defined.text
+    assert "modified" not in bare.tokens
+
+
+def test_hba1c_parenthetical_still_canonicalizes() -> None:
+    item = canonicalize_registered(
+        RegisteredOutcome(
+            id="P1",
+            role="primary",
+            measure="HbA1c",
+            description="Change in glycated hemoglobin (HbA1c) from baseline",
+        )
+    )[0]
+    assert "glycated" in item.tokens

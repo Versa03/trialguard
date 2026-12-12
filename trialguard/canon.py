@@ -185,6 +185,118 @@ def _expand_ambiguous_acronyms(text: str) -> str:
     return text
 
 
+# "Long Form Words (ACR)": an inline acronym definition written inside one
+# outcome's own text. The parenthetical must be a bare 2-10 char token, so
+# "(n=120)", "(95% CI)" and "(primary)" never qualify.
+_ACRONYM_PAREN = re.compile(r"\(\s*([A-Za-z0-9]{2,10})\s*\)")
+_ACRONYM_WORD = re.compile(r"[A-Za-z0-9]+")
+# Function words may sit inside a long form without contributing an initial:
+# "quality of life (QOL)", "state of the art (SOTA)".
+_ACRONYM_SMALL_WORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "but",
+        "by",
+        "for",
+        "from",
+        "in",
+        "is",
+        "of",
+        "on",
+        "or",
+        "that",
+        "the",
+        "to",
+        "was",
+        "were",
+        "will",
+        "with",
+    }
+)
+
+
+def _valid_inline_acronym(acronym: str) -> bool:
+    """Mostly-uppercase letters/digits, at least one uppercase letter."""
+    if not any(c.isupper() for c in acronym):
+        return False
+    strong = sum(1 for c in acronym if c.isupper() or c.isdigit())
+    weak = sum(1 for c in acronym if c.islower())
+    return strong > weak
+
+
+def _inline_long_form(before: str, acronym: str) -> str | None:
+    """Shortest word run ending at the parenthesis whose initials spell `acronym`.
+
+    Words are matched right-to-left; only small function words may be skipped
+    inside the run, so the long form must end immediately before "(". Returns
+    the span's words joined, or None when no valid long form exists.
+    """
+    words = [(m.group(), m.start(), m.end()) for m in _ACRONYM_WORD.finditer(before)]
+    if len(words) < len(acronym) or not words:
+        return None
+    target = [c.upper() for c in acronym]
+    if words[-1][0][0].upper() != target[-1]:
+        return None
+    chosen = [len(words) - 1]
+    pos = len(words) - 1
+    for letter in reversed(target[:-1]):
+        k = pos - 1
+        while k >= 0:
+            word = words[k][0]
+            if word[0].upper() == letter:
+                chosen.append(k)
+                pos = k
+                break
+            if word.lower() not in _ACRONYM_SMALL_WORDS:
+                return None
+            k -= 1
+        else:
+            return None
+    start = words[chosen[-1]][1]
+    span = before[start : words[-1][2]]
+    if re.search(r"[.!?;]", span):
+        return None
+    return " ".join(w for w, _, _ in words[chosen[-1] :])
+
+
+def _inline_acronym_definitions(*texts: str) -> dict[str, str]:
+    """Acronym -> long form, defined only inside the given texts of one outcome."""
+    definitions: dict[str, str] = {}
+    for text in texts:
+        for match in _ACRONYM_PAREN.finditer(text):
+            acronym = match.group(1)
+            if acronym in definitions or not _valid_inline_acronym(acronym):
+                continue
+            long_form = _inline_long_form(text[: match.start()], acronym)
+            if long_form:
+                definitions[acronym] = long_form
+    return definitions
+
+
+def _expand_inline_acronyms(text: str, definitions: dict[str, str]) -> str:
+    """Whole-word, case-sensitive replacement of each defined acronym.
+
+    A "(ACR)" occurrence is the definition site itself: the long form already
+    sits in front of it, so the parenthetical is dropped rather than expanded,
+    which keeps "Units (AAU)" from doubling into "Units Arbitrary ... Units".
+    """
+    for acronym in sorted(definitions, key=len, reverse=True):
+        long_form = definitions[acronym]
+        text = re.sub(r"\(\s*" + re.escape(acronym) + r"\s*\)", " ", text)
+        text = re.sub(
+            r"(?<![A-Za-z0-9])" + re.escape(acronym) + r"(?![A-Za-z0-9])",
+            lambda _match, lf=long_form: lf,
+            text,
+        )
+    return text
+
+
 def _collapse_repeats(text: str) -> str:
     while True:
         collapsed = _REPEATED_WORD.sub(r"\1", text)
@@ -567,7 +679,8 @@ def canonicalize_registered(o: RegisteredOutcome) -> tuple[CanonicalOutcome, ...
     source = measure or description
     if description and _is_generic_measure(measure):
         source = description
-    text = _canonical_text(source)
+    definitions = _inline_acronym_definitions(measure, description)
+    text = _canonical_text(_expand_inline_acronyms(source, definitions))
     is_composite, components = _composite(measure=measure, description=description)
     metric = _resolve_metric(measure, description)
     timepoints: list[int | None] = list(timepoint_days(o.time_frame)) or [None]
@@ -589,7 +702,8 @@ def canonicalize_registered(o: RegisteredOutcome) -> tuple[CanonicalOutcome, ...
 
 def canonicalize_reported(o: AlignedOutcome, index: int) -> CanonicalOutcome:
     measure = o.outcome.measure.strip()
-    text = _canonical_text(measure)
+    definitions = _inline_acronym_definitions(measure, o.outcome.quote or "")
+    text = _canonical_text(_expand_inline_acronyms(measure, definitions))
     is_composite, components = _composite(
         measure=measure,
         description="",
