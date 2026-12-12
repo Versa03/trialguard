@@ -543,3 +543,31 @@ def test_min_max_does_not_collide_with_minutes():
         sec("Sleep duration", TIME_FRAME, sid="S3"),
     ]
     assert descriptors.reported_as_baseline(outcomes, paper(table)) == {"S3"}
+
+
+@pytest.mark.parametrize(
+    "row, measure",
+    [
+        ("| Resting HR | 72 (8) |", "Resting time"),
+        ("| Exercise (hours) | 2.5 (0.6) |", "Exercise HR"),
+        ("| Bleeding (Y/N) | 4/16 |", "Bleeding time"),
+        ("| Hospitalization (Y/N) | 5/15 |", "Hospitalization duration"),
+        ("| Biceps (cm) | 32.1 (2.4) |", "Biceps MT"),
+    ],
+)
+def test_abbreviations_do_not_pass_as_units(row, measure):
+    table = f"Table 1 Baseline characteristics\n\n| Variable | Value |\n{row}"
+    outcomes = [sec("Primary", TIME_FRAME, role="primary", sid="P1"), sec(measure, TIME_FRAME, sid="S1")]
+    assert descriptors.reported_as_baseline(outcomes, paper(table)) == set()
+
+
+def test_all_empty_time_frames_are_not_uninformative_boilerplate():
+    table = "Table 1 Baseline characteristics\n\n| Variable | Value |\n| HbA1c (%) | 8.1 (1.0) |"
+    outcomes = [sec("Cardiovascular events", "", role="primary", sid="P1"), sec("HbA1c", "", sid="S1")]
+    assert descriptors.reported_as_baseline(outcomes, paper(table)) == set()
+
+
+def test_metre_abbreviation_folds_only_after_a_number():
+    table = "Table 1 Baseline characteristics\n\n| Variable | Value |\n| Personal best 50 m | 31.2 |"
+    outcomes = [sec("Primary", TIME_FRAME, role="primary", sid="P1"), sec("Personal best 50 mts.", TIME_FRAME, sid="S1")]
+    assert descriptors.reported_as_baseline(outcomes, paper(table)) == {"S1"}

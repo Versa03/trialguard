@@ -34,18 +34,16 @@ ALIASES = {
     "year of birth": "birthdate",
     "birth year": "birthdate",
     "gender": "sex",
-    "mts": "m",
-    "mt": "m",
 }
 # Words around a variable that do not change which variable it is.
 FILLER = frozenset(
-    {"baseline", "mean", "median", "sd", "iqr", "range", "n", "no", "number", "year", "yr", "yrs", "y", "hour", "hr",
+    {"baseline", "mean", "median", "sd", "iqr", "range", "n", "no", "number", "year", "yr", "yrs", "y", "hour",
      "hrs", "minute", "mins", "kg", "g", "cm", "m", "m2", "kgm", "lb", "lbs", "pound", "kilogram", "centimeter",
      "centimetre", "meter", "metre", "percent", "min", "max", "minmax", "participant", "patient", "subject", "athlete",
      "value", "data", "male", "female", "men", "women", "total", "characteristic", "unit", "collected", "measured",
      "in", "of", "at", "the"}
 )
-TIME_UNITS = frozenset({"hour", "hr", "hrs", "minute", "min", "mins", "year", "yr", "yrs", "y"})
+TIME_UNITS = frozenset({"hour", "hrs", "minute", "min", "mins", "year", "yr", "yrs"})
 TIME_NOUNS = frozenset({"time", "duration"})
 # The whole time frame must be baseline-only: an allow-list, because CT.gov time frames are free text and every
 # span or later timepoint ("through", "to", "and week 12", "study completion", "follow-up") means a real endpoint.
@@ -99,6 +97,7 @@ SENTENCE_SPLIT = re.compile(r"(?<=[.;])\s+")
 def _plain(text: str) -> str:
     """Lowercase words only, aliases folded. Bracketed words are kept: "Weight (at week 12)" is not "Weight"."""
     text = re.sub(r"\bmin\s*[-/]\s*max\b", "minmax", text.lower())
+    text = re.sub(r"\b(\d+(?:\.\d+)?)\s*mts?\b", r"\1 m", text)
     text = re.sub(r"[^a-z0-9]+", " ", text)
     text = f" {text.strip()} "
     for phrase, term in ALIASES.items():
@@ -138,14 +137,14 @@ def _baseline_only(time_frame: str) -> bool:
 
 
 def _uninformative_time_frames(outcomes: list[RegisteredOutcome]) -> bool:
-    """True when a trial gives all >=2 registered outcomes the same empty or study-duration boilerplate."""
+    """True when a trial gives all >=2 registered outcomes the same study-duration boilerplate."""
     if len(outcomes) < 2:
         return False
     norms = {_normal(o.time_frame) for o in outcomes}
     if len(norms) != 1:
         return False
     tf = next(iter(norms))
-    return not tf or bool(STUDY_BOILERPLATE.fullmatch(tf))
+    return bool(STUDY_BOILERPLATE.fullmatch(tf))
 
 
 def is_baseline_descriptor(outcome: RegisteredOutcome) -> bool:
