@@ -16,8 +16,10 @@ def registered(measure, role="primary", time_frame="", sid=None):
     return list(canon.canonicalize_registered(RegisteredOutcome(id=sid, role=role, measure=measure, time_frame=time_frame)))
 
 
-def reported(measure, index=0, role="unspecified", timepoint=None, metric=None):
-    outcome = ExtractedOutcome(measure=measure, reported_role=role, timepoint_raw=timepoint, metric=metric, quote="q", section="results")
+def reported(measure, index=0, role="unspecified", timepoint=None, metric=None, kind="endpoint"):
+    outcome = ExtractedOutcome(
+        measure=measure, reported_role=role, timepoint_raw=timepoint, metric=metric, quote="q", section="results", kind=kind,
+    )
     return canon.canonicalize_reported(AlignedOutcome(outcome=outcome, quote_score=100), index)
 
 
@@ -465,6 +467,104 @@ def test_nct03876145_ohss_rate_matches_registered_ohss_not_duration_of_stimulati
     assert by_reg["S1"].trace.base == pytest.approx(1.0)
     assert by_reg["P2"].category == Category.MISSING_PRIMARY
     assert (None, 1, Category.NEW_SECONDARY) in categories(result.decisions)
+
+
+@needs_model
+def test_a_statistical_test_annotation_does_not_make_a_restatement_new(embedder):
+    reps = [
+        reported("time to complete 100 m swimming test", 0),
+        reported("time 100 m test (Friedman comparison across groups)", 1),
+    ]
+    decisions = verdict.decide(registered("Time-trials"), reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT)]
+    assert decisions[0].absorbed == (1,)
+
+
+@needs_model
+def test_a_comparison_to_a_record_is_absorbed_into_the_same_measure(embedder):
+    reps = [
+        reported("time to complete 100 m swimming test", 0),
+        reported("time 100 m test compared to personal best record (Group A vs. Personal Record)", 1, kind="subgroup"),
+    ]
+    decisions = verdict.decide(registered("Time-trials"), reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT)]
+    assert decisions[0].absorbed == (1,)
+
+
+@needs_model
+def test_a_different_distance_is_not_a_statistical_test_restatement(embedder):
+    reps = [
+        reported("time to complete 100 m swimming test", 0),
+        reported("time 50 m test (Friedman comparison across groups)", 1),
+    ]
+    decisions = verdict.decide(registered("Time-trials"), reps, embedder)
+    assert (None, 1, Category.NEW_SECONDARY) in categories(decisions)
+    assert all(d.absorbed == () for d in decisions)
+
+
+@needs_model
+def test_two_new_reports_of_one_measure_collapse_to_one_decision(embedder):
+    reps = [reported("stimulation duration", 0), reported("duration of ovarian stimulation", 1)]
+    decisions = verdict.decide(registered("Maternal age"), reps, embedder)
+    assert [c for _, _, c in categories(decisions)] == [Category.MISSING_PRIMARY, Category.NEW_SECONDARY]
+    new = [d for d in decisions if d.reported_index is not None]
+    assert (new[0].reported_index, new[0].absorbed) == (0, (1,))
+
+
+@needs_model
+def test_two_new_reports_with_different_declared_roles_stay_distinct(embedder):
+    reps = [reported("stimulation duration", 0, "primary"), reported("duration of ovarian stimulation", 1, "secondary")]
+    decisions = verdict.decide(registered("Maternal age"), reps, embedder)
+    assert {c for _, _, c in categories(decisions)} >= {Category.NEW_PRIMARY, Category.NEW_SECONDARY}
+
+
+@needs_model
+def test_two_new_reports_with_different_timepoints_stay_distinct(embedder):
+    reps = [reported("HbA1c", 0, timepoint="12 weeks"), reported("HbA1c", 1, timepoint="24 weeks")]
+    decisions = verdict.decide(registered("Maternal age"), reps, embedder)
+    assert sum(d.category is Category.NEW_SECONDARY for d in decisions) == 2
+
+
+@needs_model
+def test_two_new_reports_with_different_metrics_stay_distinct(embedder):
+    reps = [
+        reported("serious adverse events", 0, metric="proportion"),
+        reported("serious adverse events", 1, metric="number of episodes"),
+    ]
+    decisions = verdict.decide(registered("Maternal age"), reps, embedder)
+    assert sum(d.category is Category.NEW_SECONDARY for d in decisions) == 2
+
+
+@needs_model
+def test_two_new_reports_with_different_thresholds_stay_distinct(embedder):
+    reps = [
+        reported("proportion of patients with HbA1c < 7%", 0),
+        reported("proportion of patients with HbA1c < 6.5%", 1),
+    ]
+    decisions = verdict.decide(registered("Maternal age"), reps, embedder)
+    assert sum(d.category is Category.NEW_SECONDARY for d in decisions) == 2
+
+
+def test_two_new_reports_with_different_denominators_stay_distinct():
+    assert not verdict.same_measure(reported("live birth rate/cycles"), reported("live birth rate/ET"))
+
+
+def test_a_measure_named_after_a_statistical_test_keeps_its_name():
+    assert "friedman" in verdict.comparison_tokens(reported("Friedman score"))
+    assert not verdict.same_measure(reported("Friedman score"), reported("pain score"))
+
+
+def test_relation_words_still_separate_two_measures():
+    assert not verdict.same_measure(reported("pause before shock"), reported("pause after shock"))
+
+
+def test_a_trailing_qualifier_is_not_silently_elided():
+    assert not verdict.same_measure(
+        reported("any target-vessel revascularization"), reported("target-vessel revascularization by CABG")
+    )
+    assert not verdict.same_measure(
+        reported("number of obtained embryos"), reported("quality of obtained embryos")
+    )
 
 
 @needs_model
