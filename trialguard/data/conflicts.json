@@ -1,0 +1,49 @@
+{
+  "rules": [
+    {
+      "name": "all_cause_vs_cardiovascular_mortality",
+      "a": ["all cause mortality", "all cause death", "death from any cause", "total mortality", "overall mortality"],
+      "b": ["cardiovascular death", "cardiovascular mortality", "cardiac death", "death from cardiovascular disease", "death from cardiovascular causes"]
+    },
+    {
+      "name": "all_cause_vs_cancer_mortality",
+      "a": ["all cause mortality", "all cause death", "death from any cause", "total mortality", "overall mortality"],
+      "b": ["cancer mortality", "cancer death", "cancer specific mortality", "death from cancer"]
+    },
+    {
+      "name": "systolic_vs_diastolic",
+      "a": ["systolic"],
+      "b": ["diastolic"]
+    },
+    {
+      "name": "overall_vs_progression_free_survival",
+      "a": ["overall survival"],
+      "b": ["progression free survival", "disease free survival", "event free survival", "recurrence free survival"]
+    },
+    {
+      "name": "fasting_vs_postprandial_glucose",
+      "a": ["fasting plasma glucose", "fasting glucose", "fasting blood glucose", "fpg"],
+      "b": ["postprandial glucose", "postprandial plasma glucose", "post load glucose", "2 hour glucose", "oral glucose tolerance", "after meal glucose"]
+    },
+    {
+      "name": "ldl_vs_hdl_cholesterol",
+      "a": ["ldl cholesterol", "ldl c", "low density lipoprotein"],
+      "b": ["hdl cholesterol", "hdl c", "high density lipoprotein"]
+    },
+    {
+      "name": "incidence_vs_recurrence",
+      "a": ["incidence", "first episode", "new onset"],
+      "b": ["recurrence", "recurrent", "relapse", "readmission"]
+    },
+    {
+      "name": "serious_vs_nonserious_adverse_events",
+      "a": ["serious adverse event", "serious adverse reaction", "sae"],
+      "b": ["adverse event", "adverse reaction", "side effect", "nonserious adverse event"]
+    },
+    {
+      "name": "efficacy_vs_safety",
+      "a": ["efficacy", "effectiveness", "treatment response"],
+      "b": ["safety", "tolerability", "toxicity", "adverse event"]
+    }
+  ]
+}
