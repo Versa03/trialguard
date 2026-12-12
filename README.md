@@ -19,6 +19,8 @@ Built during Agent Stack 48 (Track 01, Specialized AI Agents), Dec 11–13 2026.
 
 Prior art: RegCheck (Cummins et al., medRxiv 2026, doi:10.64898/2026.07.30.26358885) automates the same task with LLM judgement. TrialGuard makes the verdict deterministic, targets ~1/100th the cost per paper, and exposes it over MCP.
 
+Live: https://trialguard-8a9u.onrender.com (MCP endpoint: `/mcp`, streamable HTTP)
+
 ## Run locally
 
 ```bash
