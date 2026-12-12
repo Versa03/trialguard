@@ -83,6 +83,8 @@ def run_audit(identifier: str, ip: str, pdf: bytes | None = None) -> dict:
 def error_for(exc: Exception) -> tuple[int, str] | None:
     for kind, status in ERROR_STATUS.items():
         if isinstance(exc, kind):
+            if kind is PaperParseError:
+                return status, f"The uploaded PDF could not be read: {exc}."
             return status, ERROR_MESSAGE[kind]
     return None
 

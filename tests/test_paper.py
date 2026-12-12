@@ -382,6 +382,87 @@ def test_parse_pdf_heading_variants():
     assert "Dropped reference" not in paper.text
 
 
+def test_parse_pdf_drops_supplement_pages_and_their_tables():
+    filler = (
+        "Participants attended clinics every three months and completed "
+        "structured questionnaires about adherence and sexual behaviour. "
+    ) * 4
+    article1 = [
+        ("text", 50, 60, 12, True, "Methods"),
+        ("text", 50, 80, 9, False, "We enrolled adults in a multicentre trial."),
+        ("text", 50, 92, 9, False, filler),
+        ("text", 50, 104, 9, False, filler),
+        ("text", 322, 60, 12, True, "Results"),
+        ("text", 322, 80, 9, False, "Response was 58% in the drug arm."),
+        ("text", 322, 92, 9, False, filler),
+    ]
+    article2 = [
+        ("text", 50, 60, 12, True, "Discussion"),
+        ("text", 50, 80, 9, False, "The effect is consistent with pilot data."),
+        ("text", 50, 92, 9, False, filler),
+    ]
+    cover = [
+        ("text", 50, 60, 12, True, "Supplementary Appendix"),
+        ("text", 50, 80, 9, False,
+         "This appendix has been provided by the authors to give readers "
+         "additional information about the trial."),
+        ("text", 50, 92, 9, False,
+         "Supplement to: Doe J, Roe P, et al. A trial of things. "
+         "N Engl J Med 2015;373:1-9."),
+    ]
+    protocol = [
+        ("text", 50, 60, 12, True, "CLINICAL STUDY PROTOCOL"),
+        ("text", 50, 80, 9, False, "Study Title: A study of things."),
+        ("text", 50, 92, 9, False, filler),
+        ("text", 50, 104, 9, False, filler),
+    ]
+    # A ruled grid on the protocol page must not reach Paper.tables either.
+    for top in (140, 154, 168):
+        protocol.append(("rule", 50, top, 350, top))
+    for x in (50, 150, 250, 350):
+        protocol.append(("rule", x, 140, x, 168))
+    for top, cells in ((147, ("Arm", "n")), (161, ("Drug", "100"))):
+        for x, value in zip((55, 155), cells):
+            protocol.append(("text", x, top, 9, False, value))
+    sap = [
+        ("text", 50, 60, 12, True, "STATISTICAL ANALYSIS PLAN"),
+        ("text", 50, 80, 9, False, "Endpoint hierarchy and analysis sets."),
+        ("text", 50, 92, 9, False, filler),
+    ]
+    paper = parse_pdf(_make_pdf([article1, article2, cover, protocol, sap]))
+    assert "Response was 58% in the drug arm." in paper.text
+    assert "The effect is consistent with pilot data." in paper.text
+    assert "Supplementary Appendix" not in paper.text
+    assert "provided by the authors" not in paper.text
+    assert "CLINICAL STUDY PROTOCOL" not in paper.text
+    assert "STATISTICAL ANALYSIS PLAN" not in paper.text
+    assert "Study Title: A study of things." not in paper.text
+    assert "Endpoint hierarchy and analysis sets." not in paper.text
+    assert paper.tables == ()
+
+
+def test_parse_pdf_supplement_only_raises_paper_parse_error():
+    cover = [
+        ("text", 50, 60, 12, True, "Protocol"),
+        ("text", 50, 80, 9, False,
+         "This trial protocol has been provided by the authors to give "
+         "readers additional information about the trial design."),
+        ("text", 50, 92, 9, False,
+         "Protocol for: Doe J, Roe P, et al. A trial of things. "
+         "N Engl J Med 2015;373:1-9. DOI: 10.1056/NEJMoa0000000"),
+    ]
+    filler = (
+        "The protocol describes eligibility criteria, interventions, "
+        "outcome measures, and the statistical analysis plan in detail. "
+    ) * 6
+    page = cover + [
+        ("text", 50, 140, 9, False, filler),
+        ("text", 50, 152, 9, False, filler),
+    ]
+    with pytest.raises(PaperParseError, match="supplementary material only"):
+        parse_pdf(_make_pdf([page]))
+
+
 def test_parse_pdf_drops_one_column_and_single_row_tables():
     filler = (
         "Participants attended clinics every three months and completed "
@@ -750,3 +831,42 @@ def test_fetch_abstract_returns_none_for_non_json_200():
 
     ids = ResolvedIds(nct_id="NCT1", pmid="37340371")
     assert fetch_abstract(ids, _client(handler)) is None
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        "Statistical Analysis Plan",
+        "statistical analysis plan are available at NEJM.org.",
+        "protocol amendment increased enrollment to 900 patients.",
+        "clinical study protocol (available at NEJM.org).",
+    ],
+)
+def test_parse_pdf_keeps_article_pages_that_mention_protocol_documents(opening):
+    filler = (
+        "Participants attended clinics every three months and completed "
+        "structured questionnaires about adherence and sexual behaviour. "
+    ) * 4
+    page1 = [
+        ("text", 50, 60, 12, True, "Methods"),
+        ("text", 50, 80, 9, False, "We enrolled adults in a multicentre trial."),
+        ("text", 50, 92, 9, False, filler),
+        ("text", 50, 104, 9, False, filler),
+    ]
+    page2 = [
+        ("text", 50, 60, 9, False, opening),
+        ("text", 50, 80, 12, True, "Results"),
+        ("text", 50, 92, 9, False, "Response was 58% in the drug arm."),
+        ("text", 50, 104, 9, False, filler),
+    ]
+    paper = parse_pdf(_make_pdf([page1, page2]))
+    assert "Response was 58% in the drug arm." in paper.text
+
+
+def test_paper_parse_error_reason_reaches_the_api_message():
+    from trialguard.app import error_for
+    from trialguard.paper import PaperParseError
+
+    status, message = error_for(PaperParseError("no article pages; PDF is supplementary material only"))
+    assert status == 422
+    assert "supplementary material only" in message
