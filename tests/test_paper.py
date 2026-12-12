@@ -513,3 +513,174 @@ def test_fetch_abstract_no_ids_no_result_and_5xx():
 
     with pytest.raises(httpx.HTTPStatusError):
         fetch_abstract(ids, _client(failing))
+
+
+# --- wave-3 review regressions -------------------------------------------
+
+
+def _timeout_read(request: httpx.Request) -> float:
+    return request.extensions["timeout"]["read"]
+
+
+def test_fetch_oa_paper_retries_once_after_a_timeout():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        assert _timeout_read(request) == 60.0
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("slow Europe PMC", request=request)
+        return httpx.Response(200, text=JATS_XML)
+
+    paper = fetch_oa_paper("PMC4700047", _client(handler))
+    assert paper is not None
+    assert "methods" in names(paper)
+    assert len(calls) == 2
+
+
+def test_fetch_oa_paper_timeout_twice_propagates_and_stops_retrying():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        raise httpx.ReadTimeout("still slow", request=request)
+
+    with pytest.raises(httpx.TimeoutException):
+        fetch_oa_paper("PMC4700047", _client(handler))
+    assert len(calls) == 2
+
+
+def test_fetch_abstract_retries_once_after_a_timeout():
+    calls = []
+    payload = {"resultList": {"result": [{"abstractText": "Plain text."}]}}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        assert _timeout_read(request) == 60.0
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("slow Europe PMC", request=request)
+        return httpx.Response(200, json=payload)
+
+    ids = ResolvedIds(nct_id="NCT1", pmid="37340371")
+    assert fetch_abstract(ids, _client(handler)) == "Plain text."
+    assert len(calls) == 2
+
+
+def test_fetch_abstract_timeout_twice_propagates_and_stops_retrying():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        raise httpx.ReadTimeout("still slow", request=request)
+
+    ids = ResolvedIds(nct_id="NCT1", pmid="37340371")
+    with pytest.raises(httpx.TimeoutException):
+        fetch_abstract(ids, _client(handler))
+    assert len(calls) == 2
+
+
+def test_parse_jats_reads_article_wrapped_in_articleset():
+    xml = (
+        "<pmc-articleset>"
+        "<article><front><article-meta><abstract><p>Abstract.</p></abstract>"
+        "</article-meta></front><body><sec><title>Results</title>"
+        "<p>Response was 58%.</p></sec></body></article>"
+        "</pmc-articleset>"
+    )
+    paper = parse_jats(xml)
+    assert "Response was 58%." in paper.text
+    assert names(paper) == ["abstract", "results"]
+
+
+def test_fetch_oa_paper_parses_wrapped_article_instead_of_empty_paper():
+    xml = (
+        "<pmc-articleset>"
+        "<article><front><article-meta><abstract><p>Abstract.</p></abstract>"
+        "</article-meta></front><body><sec><title>Results</title>"
+        "<p>Response was 58%.</p></sec></body></article>"
+        "</pmc-articleset>"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=xml)
+
+    paper = fetch_oa_paper("PMC1", _client(handler))
+    assert paper is not None
+    assert "Response was 58%." in paper.text
+
+
+def test_fetch_oa_paper_returns_none_without_usable_body():
+    def respond(body: str):
+        return lambda request: httpx.Response(200, text=body)
+
+    # Empty body.
+    assert fetch_oa_paper(
+        "PMC1", _client(respond("<article><body></body></article>"))
+    ) is None
+    # Abstract-only stub (no body at all).
+    assert fetch_oa_paper(
+        "PMC1",
+        _client(
+            respond(
+                "<article><front><article-meta><abstract><p>Only abstract.</p>"
+                "</abstract></article-meta></front></article>"
+            )
+        ),
+    ) is None
+    # Article with neither front nor body.
+    assert fetch_oa_paper("PMC1", _client(respond("<article></article>"))) is None
+
+
+def test_parse_jats_reads_table_nested_inside_alternatives():
+    xml = """<article><front><article-meta><abstract><p>Abstract.</p></abstract>
+    </article-meta></front><body><sec><title>Results</title><p>See table.</p>
+    <table-wrap><label>Table 1</label><caption><p>Alternatives table.</p></caption>
+      <alternatives><graphic/>
+        <table><tr><th>Outcome</th><th>Drug</th></tr>
+          <tr><td>Response</td><td>58</td></tr></table>
+      </alternatives>
+    </table-wrap></sec></body></article>"""
+    paper = parse_jats(xml)
+    assert len(paper.tables) == 1
+    assert "Alternatives table" in paper.tables[0]
+    assert "| Outcome | Drug |" in paper.tables[0]
+    assert "| Response | 58 |" in paper.tables[0]
+
+
+def test_fetch_abstract_inserts_space_for_block_tags():
+    payload = {
+        "resultList": {
+            "result": [
+                {
+                    "abstractText": (
+                        "<h4>Background</h4>Currently, optimal method."
+                        "<h4>Results</h4>Response was 58% (p<0.05), HR>1.5."
+                        "<p>One</p><p>Two</p>Three<br/>Four"
+                    )
+                }
+            ]
+        }
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    ids = ResolvedIds(nct_id="NCT1", pmid="37340371")
+    abstract = fetch_abstract(ids, _client(handler))
+    assert abstract is not None
+    assert "Background Currently, optimal method." in abstract
+    assert "BackgroundCurrently" not in abstract
+    assert "Results Response was 58%" in abstract
+    assert "One Two Three Four" in abstract
+    assert "p<0.05" in abstract
+    assert "HR>1.5" in abstract
+
+
+def test_fetch_abstract_returns_none_for_non_json_200():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, text="<html>Maintenance</html>", headers={"content-type": "text/html"}
+        )
+
+    ids = ResolvedIds(nct_id="NCT1", pmid="37340371")
+    assert fetch_abstract(ids, _client(handler)) is None

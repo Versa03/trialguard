@@ -15,7 +15,7 @@ from trialguard.models import Paper, PaperSection, ResolvedIds
 
 EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 _HEADERS = {"User-Agent": "TrialGuard/0.1 (research tool)"}
-_TIMEOUT = 30.0
+_TIMEOUT = 60.0
 _MIN_PDF_TEXT_CHARS = 500
 
 
@@ -121,7 +121,8 @@ def _emit_table(tw: ET.Element, sections: list[PaperSection], tables: list[str])
             _text(cap_el) if cap_el is not None else "",
         ) if x
     ).strip(" .")
-    blocks = [md for md in (_jats_table_md(t) for t in tw.findall("table")) if md]
+    # JATS 1.1+ often nests the table under <alternatives> next to a graphic.
+    blocks = [md for md in (_jats_table_md(t) for t in tw.findall(".//table")) if md]
     foot_el = tw.find("table-wrap-foot")
     foot = _text(foot_el) if foot_el is not None else ""
     if not blocks:
@@ -215,7 +216,11 @@ def parse_jats(xml: str) -> Paper:
             el.tag = _local(el.tag)
     sections: list[PaperSection] = []
     tables: list[str] = []
-    front = root.find("front")
+    # Some Europe PMC payloads wrap the real article in <pmc-articleset>.
+    article = root if root.tag == "article" else root.find(".//article")
+    if article is None:
+        return Paper(source="oa_xml", text="", sections=(), tables=())
+    front = article.find("front")
     if front is not None:
         abstract = _pick_abstract(front)
         if abstract is not None:
@@ -223,10 +228,10 @@ def parse_jats(xml: str) -> Paper:
             text = "\n\n".join(p for p in parts if p)
             if text.strip():
                 sections.append(PaperSection(name="abstract", text=text))
-    body = root.find("body")
+    body = article.find("body")
     if body is not None:
         _walk(body, sections, tables)
-    for floats in root.findall("floats-group"):
+    for floats in article.findall("floats-group"):
         for tw in floats.iter("table-wrap"):
             _emit_table(tw, sections, tables)
     return Paper(
@@ -439,10 +444,20 @@ def abstract_only(abstract: str) -> Paper:
     )
 
 
+def _epmc_get(client: httpx.Client, url: str, **kwargs) -> httpx.Response:
+    """GET Europe PMC with a 60 s timeout and exactly one retry on timeout.
+
+    Live ``fullTextXML`` responses routinely take 30-55 s, so one slow attempt
+    should not fail the audit. A second timeout propagates to the caller.
+    """
+    try:
+        return client.get(url, headers=_HEADERS, timeout=_TIMEOUT, **kwargs)
+    except httpx.TimeoutException:
+        return client.get(url, headers=_HEADERS, timeout=_TIMEOUT, **kwargs)
+
+
 def fetch_oa_paper(pmcid: str, client: httpx.Client) -> Paper | None:
-    r = client.get(
-        f"{EPMC}/{pmcid}/fullTextXML", headers=_HEADERS, timeout=_TIMEOUT
-    )
+    r = _epmc_get(client, f"{EPMC}/{pmcid}/fullTextXML")
     if r.status_code == 404:
         return None
     r.raise_for_status()
@@ -457,7 +472,18 @@ def fetch_oa_paper(pmcid: str, client: httpx.Client) -> Paper | None:
         return None
     if _local(root.tag) != "article" and not any(_local(e.tag) == "article" for e in root.iter()):
         return None
-    return parse_jats(text)
+    paper = parse_jats(text)
+    # No usable body means the pipeline must fall back to the abstract; a stub
+    # with only an abstract would otherwise masquerade as full text.
+    if not any(s.name != "abstract" and s.text.strip() for s in paper.sections):
+        return None
+    return paper
+
+
+_BLOCK_HTML_RE = re.compile(
+    r"</?(?:h[1-6]|p|br|div|sec|title|li)\b[^>]*>", re.IGNORECASE
+)
+_INLINE_TAG_RE = re.compile(r"</?[A-Za-z][^>]*>")
 
 
 def fetch_abstract(ids: ResolvedIds, client: httpx.Client) -> str | None:
@@ -469,7 +495,8 @@ def fetch_abstract(ids: ResolvedIds, client: httpx.Client) -> str | None:
         query = f'DOI:"{ids.doi}"'
     else:
         return None
-    r = client.get(
+    r = _epmc_get(
+        client,
         f"{EPMC}/search",
         params={
             "query": query,
@@ -477,15 +504,24 @@ def fetch_abstract(ids: ResolvedIds, client: httpx.Client) -> str | None:
             "pageSize": 1,
             "resultType": "core",
         },
-        headers=_HEADERS,
-        timeout=_TIMEOUT,
     )
     r.raise_for_status()
-    results = r.json().get("resultList", {}).get("result", [])
+    try:
+        payload = r.json()
+    except ValueError:
+        # 200 maintenance/HTML pages are not JSON; treat them as no abstract.
+        return None
+    if not isinstance(payload, dict):
+        return None
+    results = payload.get("resultList", {}).get("result", [])
     if not results:
         return None
     abstract = results[0].get("abstractText")
     if not abstract:
         return None
-    text = html.unescape(re.sub(r"</?[A-Za-z][^>]*>", "", abstract))
-    return " ".join(text.split())
+    # Block/heading tags need whitespace so "<h4>Background</h4>Currently"
+    # does not become "BackgroundCurrently". Inline tags are removed, and the
+    # tag pattern only matches real tags so "p<0.05" / "HR>1.5" survive.
+    text = _BLOCK_HTML_RE.sub(" ", abstract)
+    text = _INLINE_TAG_RE.sub("", text)
+    return " ".join(html.unescape(text).split())
