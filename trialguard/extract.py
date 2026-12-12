@@ -113,7 +113,7 @@ def _build_prompt(
         "  When one outcome is reported at several timepoints, return one entry per timepoint.",
         '- reported_role: "primary" or "secondary" ONLY when the paper labels the outcome',
         '  that way; otherwise "unspecified".',
-        "- quote: ONE contiguous verbatim span of 20-300 characters copied exactly from",
+        "- quote: ONE contiguous verbatim span of 15-300 characters (at least 3 words) copied exactly from",
         "  the paper text below — no ellipses, no paraphrase, no section headers or",
         "  labels like [RESULTS] or 'Table 1:'.",
         '- section: one of "abstract", "methods", "results", "discussion", "table", "other".',
@@ -163,11 +163,22 @@ def _validate_payload(payload: Any) -> list[ExtractedOutcome]:
     items = payload.get("outcomes")
     if not isinstance(items, list):
         raise ValueError("extraction response had no outcomes list")
-    outcomes = [ExtractedOutcome.model_validate(item) for item in items]
+    outcomes = [ExtractedOutcome.model_validate(_blank_to_none(item)) for item in items]
     for outcome in outcomes:
         if not outcome.measure.strip():
             raise ValueError("extraction outcome had a blank measure")
     return outcomes
+
+
+def _blank_to_none(item: Any) -> Any:
+    if not isinstance(item, dict):
+        return item
+    return {
+        key: None
+        if key in ("metric", "timepoint_raw") and isinstance(value, str) and not value.strip()
+        else value
+        for key, value in item.items()
+    }
 
 
 def _align(paper: Paper, outcomes: Sequence[ExtractedOutcome]) -> list[AlignedOutcome]:

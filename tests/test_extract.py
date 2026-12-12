@@ -164,12 +164,37 @@ def test_align_quote_exact_fast_path() -> None:
     assert paper_norm[start:end] == "the primary outcome was all-cause mortality"
 
 
-@pytest.mark.parametrize("quote", ["e", "the", "heart fail", "for 24 mo"])
+@pytest.mark.parametrize("quote", ["e", "the", "heart fail", "for 24 mo", "at 12 months"])
 def test_trivial_quotes_do_not_align(quote: str) -> None:
     paper_norm = normalize_for_alignment(
         "The primary outcome was all-cause mortality at 12 months."
     )
     assert align_quote(paper_norm, quote) == (0.0, None, None)
+
+
+def test_short_three_word_quote_aligns() -> None:
+    paper_norm = normalize_for_alignment("Pain at rest was lower in the treatment arm.")
+    score, start, end = align_quote(paper_norm, "the treatment arm")
+    assert score == 100.0 and paper_norm[start:end] == "the treatment arm"
+    assert align_quote(paper_norm, "Pain at rest") == (0.0, None, None)
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "overall survival improved markedly at 2 years. a",
+        "overall survival improved markedly at 2 years. ad",
+        "x overall survival improved markedly at 2 years",
+    ],
+)
+def test_fuzzy_snap_does_not_bleed_into_the_neighbouring_sentence(quote: str) -> None:
+    paper_norm = normalize_for_alignment(
+        "Baseline data were balanced. Overall survival improved markedly at two years. "
+        "Adverse events were rare."
+    )
+    score, start, end = align_quote(paper_norm, quote)
+    assert score >= 92
+    assert paper_norm[start:end] == "overall survival improved markedly at two years"
 
 
 def test_quote_longer_than_paper_does_not_align() -> None:
@@ -650,11 +675,10 @@ def test_openai_client_request_shape_and_cost(monkeypatch: pytest.MonkeyPatch) -
     assert usage.usd == pytest.approx(0.0003 + 0.00125)
 
 
-def test_reasoning_effort_defaults_to_none_only_for_gemini_flash(
+def test_reasoning_effort_defaults_to_none_for_every_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("TRIALGUARD_LLM_REASONING_EFFORT", raising=False)
-    monkeypatch.delenv("TRIALGUARD_LLM_MODEL", raising=False)
     bodies: list[dict] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -662,18 +686,83 @@ def test_reasoning_effort_defaults_to_none_only_for_gemini_flash(
         return httpx.Response(200, json=completion_response('{"outcomes": []}'))
 
     http = httpx.Client(transport=httpx.MockTransport(handler))
+    for model in ("deepseek/deepseek-v4.1-flash", "openai/gpt-6-luna", "gemini-2.5-pro"):
+        with OpenAICompatibleClient(http, model=model) as client:
+            client.complete_json("p", OUTCOME_SCHEMA)
+        assert bodies[-1]["reasoning_effort"] == "none", model
 
-    with OpenAICompatibleClient(http, model="gemini-2.5-flash") as client:
-        client.complete_json("p", OUTCOME_SCHEMA)
-    assert bodies[-1]["reasoning_effort"] == "none"
-
-    with OpenAICompatibleClient(http, model="gemini-2.5-pro") as client:
-        client.complete_json("p", OUTCOME_SCHEMA)
-    assert "reasoning_effort" not in bodies[-1]
-
-    with OpenAICompatibleClient(http, model="gpt-4o-mini") as client:
+    with OpenAICompatibleClient(http, model="m", reasoning_effort="") as client:
         client.complete_json("p", OUTCOME_SCHEMA)
     assert "reasoning_effort" not in bodies[-1]
+
+
+def _client_returning(body: dict, **kwargs) -> OpenAICompatibleClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    return OpenAICompatibleClient(
+        httpx.Client(transport=httpx.MockTransport(handler)),
+        usd_per_mtok_in=0.30,
+        usd_per_mtok_out=2.50,
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize(
+    ("cost", "expected"),
+    [(0.00042, 0.00042), (0, 0.0), (None, 0.0003 + 0.00125), (True, 0.0003 + 0.00125), ("0.1", 0.0003 + 0.00125)],
+)
+def test_reported_usage_cost_wins_over_list_prices(cost, expected) -> None:
+    body = completion_response('{"outcomes": []}', prompt_tokens=1000, completion_tokens=500)
+    body["usage"]["cost"] = cost
+    _, usage = _client_returning(body).complete_json("p", OUTCOME_SCHEMA)
+    assert usage.usd == pytest.approx(expected)
+
+
+def test_content_parts_with_null_text_are_skipped() -> None:
+    body = completion_response([{"type": "text", "text": None}, {"type": "text", "text": '{"outcomes": []}'}])
+    payload, _ = _client_returning(body).complete_json("p", OUTCOME_SCHEMA)
+    assert payload == {"outcomes": []}
+
+
+def test_api_key_straddling_the_error_body_limit_is_redacted() -> None:
+    key = "sk-or-straddle-secret"
+    text = "x" * (1000 - 5) + key + " trailing"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, text=text)
+
+    client = OpenAICompatibleClient(
+        httpx.Client(transport=httpx.MockTransport(handler)), api_key=key
+    )
+    with pytest.raises(LLMError) as excinfo:
+        client.complete_json("p", OUTCOME_SCHEMA)
+    assert key[:5] not in str(excinfo.value).split("HTTP 401: ")[1][-20:]
+    assert "***" in str(excinfo.value)
+
+
+def test_blank_metric_does_not_overwrite_a_real_one() -> None:
+    fake = FakeLLM(
+        [
+            (
+                {
+                    "outcomes": [
+                        outcome(metric="", timepoint_raw="12 months"),
+                        outcome(metric="risk ratio", quote="All-cause mortality was 12% versus 15%"),
+                    ]
+                },
+                Usage(),
+            )
+        ]
+    )
+    aligned, _ = extract(make_paper(), fake)
+    assert [item.outcome.metric for item in aligned] == ["risk ratio"]
+
+
+def test_blank_timepoint_is_treated_as_missing() -> None:
+    fake = FakeLLM([({"outcomes": [outcome(timepoint_raw="  ")]}, Usage())])
+    aligned, _ = extract(make_paper(), fake)
+    assert aligned[0].outcome.timepoint_raw is None
 
 
 def test_openai_client_omits_reasoning_effort_when_empty(
