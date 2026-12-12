@@ -1,0 +1,80 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 2565 >>
+stream
+50 542 m 320 542 l S
+50 528 m 320 528 l S
+50 514 m 320 514 l S
+50 500 m 320 500 l S
+50 486 m 320 486 l S
+50 472 m 320 472 l S
+50 542 m 50 472 l S
+140 542 m 140 472 l S
+230 542 m 230 472 l S
+320 542 m 320 472 l S
+BT /F2 14 Tf 1 0 0 1 50 752 Tm (TrialGuard Fixture: Two-Column RCT Layout) Tj ET
+BT /F2 11 Tf 1 0 0 1 50 712 Tm (1. Introduction) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 696 Tm (We randomly assigned 200 adults with moderate disease to) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 684 Tm (drug 10 mg once daily or matching placebo for 12 weeks.) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 672 Tm (The primary outcome was the proportion of responders.) Tj ET
+BT /F2 11 Tf 1 0 0 1 50 642 Tm (2. Methods) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 626 Tm (Participants were recruited from primary care clinics.) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 614 Tm (Randomisation was central and allocation concealed.) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 602 Tm (The trial was approved by the local ethics committee.) Tj ET
+BT /F2 11 Tf 1 0 0 1 50 572 Tm (3. Results) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 556 Tm (Baseline characteristics were balanced across arms.) Tj ET
+BT /F2 9 Tf 1 0 0 1 50 531 Tm (Outcome) Tj ET
+BT /F2 9 Tf 1 0 0 1 140 531 Tm (Drug 10 mg) Tj ET
+BT /F2 9 Tf 1 0 0 1 230 531 Tm (Placebo) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 517 Tm (Response rate, %) Tj ET
+BT /F1 9 Tf 1 0 0 1 140 517 Tm (58) Tj ET
+BT /F1 9 Tf 1 0 0 1 230 517 Tm (41) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 503 Tm (Mean change in score) Tj ET
+BT /F1 9 Tf 1 0 0 1 140 503 Tm (-4.2) Tj ET
+BT /F1 9 Tf 1 0 0 1 230 503 Tm (-1.1) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 489 Tm (Adverse events, n) Tj ET
+BT /F1 9 Tf 1 0 0 1 140 489 Tm (12) Tj ET
+BT /F1 9 Tf 1 0 0 1 230 489 Tm (9) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 462 Tm (Table 1. Primary and secondary outcomes at week 12.) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 440 Tm (The difference in response rate was statistically) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 428 Tm (significant in favour of the drug arm.) Tj ET
+BT /F2 11 Tf 1 0 0 1 322 712 Tm (4. Discussion) Tj ET
+BT /F1 9 Tf 1 0 0 1 322 696 Tm (The observed effect is consistent with prior pilot) Tj ET
+BT /F1 9 Tf 1 0 0 1 322 684 Tm (data. Limitations include the short follow-up) Tj ET
+BT /F1 9 Tf 1 0 0 1 322 672 Tm (and single-centre recruitment.) Tj ET
+BT /F2 11 Tf 1 0 0 1 322 642 Tm (5. References) Tj ET
+BT /F1 8 Tf 1 0 0 1 322 626 Tm (1. Smith J, Doe A. A trial of things. Journal) Tj ET
+BT /F1 8 Tf 1 0 0 1 322 614 Tm (of Trials, 2020; 12: 345-352.) Tj ET
+BT /F1 8 Tf 1 0 0 1 322 602 Tm (2. Roe P, Poe Q. Another study. Trials) Tj ET
+BT /F1 8 Tf 1 0 0 1 322 590 Tm (Review, 2021; 8: 99-110.) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000002868 00000 n 
+0000002938 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+3013
+%%EOF
