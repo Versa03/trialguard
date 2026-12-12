@@ -17,4 +17,5 @@ class FastEmbedder:
         if not texts:
             return np.zeros((0, 384), dtype=np.float32)
         vectors = np.array(list(_model().embed(texts)), dtype=np.float32)
-        return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
+        norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+        return vectors / np.where(norms == 0, 1, norms)

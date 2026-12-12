@@ -8,5 +8,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync
       - run: uv run pytest -q
+        env:
+          TRIALGUARD_EMBED_TESTS: "1"
       - name: License gate (no AGPL/GPL, PRD finding #1)
         run: uv run pip-licenses --fail-on="GNU Affero General Public License v3 (AGPLv3);GNU Affero General Public License v3 or later (AGPLv3+);GNU General Public License v3 (GPLv3);GNU General Public License v2 (GPLv2);GNU General Public License v3 or later (GPLv3+)" --partial-match
