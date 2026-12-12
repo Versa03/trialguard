@@ -86,13 +86,19 @@ TIMEPOINT = re.compile(
 )
 
 
+# CT.gov lists one outcome per arm ("Time-trials (Experimental Group)"); the arm names the comparison, not the measure.
+ARM_LABEL = re.compile(
+    r"\b(?:experimental|placebo|sham|control|treatment|intervention|active|comparator)\s+(?:group|arm|cohort)s?\b"
+)
+
+
 class Embedder(Protocol):
     def embed(self, texts: list[str]) -> np.ndarray: ...
 
 
 def matching_text(text: str) -> str:
     """The measure itself: framing and timepoint phrases removed, the original kept if nothing is left."""
-    words = TIMEPOINT.sub(" ", FRAMING.sub(" ", text)).split()
+    words = ARM_LABEL.sub(" ", TIMEPOINT.sub(" ", FRAMING.sub(" ", text))).split()
     while words and words[0] in CONNECTIVES:
         words.pop(0)
     while words and words[-1] in CONNECTIVES:
@@ -373,6 +379,7 @@ def decide(
     embedder: Embedder,
     *,
     suppress_missing: bool = False,
+    baseline_reported: frozenset[str] = frozenset(),
 ) -> tuple[Decision, ...]:
     """One decision per registered outcome (by source_id, in registry order), then one per unexplained reported outcome.
 
@@ -381,6 +388,8 @@ def decide(
     registered timepoints, and restatements of the matched report, are listed in `absorbed` instead of being flagged
     NEW. A role-less match is classified with the role its restatements declare. Components of a matched composite
     are not NEW either. `suppress_missing` is set in abstract-only mode, where absence proves nothing.
+    An unmatched registered outcome whose id is in `baseline_reported` is a baseline descriptor the paper presents
+    in its baseline table: it is BASELINE_CHARACTERISTIC, not missing. The caller supplies that evidence.
     """
     traces = score_matrix(registered, reported, embedder)
     groups = group_by_source(registered)
@@ -412,6 +421,8 @@ def decide(
                 category=category, major=is_major(category, registered[i].role), registered_id=s,
                 reported_index=j, trace=traces[i][j], absorbed=tuple(absorbed[s]),
             ))
+        elif s in baseline_reported:
+            out.append(Decision(category=Category.BASELINE_CHARACTERISTIC, major=False, registered_id=s))
         elif not suppress_missing:
             role = registered[items[0]].role
             category = Category.MISSING_PRIMARY if role == "primary" else Category.MISSING_SECONDARY

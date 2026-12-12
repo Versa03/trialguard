@@ -2059,3 +2059,11 @@ def test_compare_surfaces_selection_and_budget_stop_per_arm(
     assert "| Trials scored | 3 | 1 |" in out
     assert "| Budget stopped | False | True |" in out
     assert "| Trials not run | 0 | 2 |" in out
+
+
+def test_a_baseline_characteristic_is_scored_as_not_reported():
+    decisions = [
+        SimpleNamespace(category="BASELINE_CHARACTERISTIC", registered_id="S1"),
+        SimpleNamespace(category="MATCHED_EXACT", registered_id="S2"),
+    ]
+    assert runner._registered_predictions(decisions) == {"S1": "MISSING_SECONDARY", "S2": "MATCHED_EXACT"}

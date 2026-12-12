@@ -1,5 +1,6 @@
 import os
 
+import numpy as np
 import pytest
 
 from trialguard import canon, verdict
@@ -364,3 +365,43 @@ def test_a_copy_whose_metric_contradicts_the_registry_does_not_lend_its_role(emb
     reps = [reported("stroke", 0), reported("time to first stroke", 1, "secondary", metric="time to event")]
     decisions = verdict.decide(registered("Proportion of patients with stroke"), reps, embedder)
     assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
+
+
+class FixedCosine:
+    """Every registered/reported pair gets the same cosine, so only the lexical side of the score can differ."""
+
+    def __init__(self, cosine):
+        self.cosine = cosine
+
+    def embed(self, texts):
+        # Two unit vectors per text pair would be overkill: row i . row j == cosine for i != j.
+        n = len(texts)
+        gram = np.full((n, n), self.cosine)
+        np.fill_diagonal(gram, 1.0)
+        return np.linalg.cholesky(gram + 1e-9 * np.eye(n))
+
+
+@pytest.mark.parametrize("registered_measure", ["Time-trials", "Time-trials (Experimental Group)", "time trial"])
+def test_a_time_trial_matches_a_timed_distance_test(registered_measure):
+    # Before the "time trial" synonym and the arm-label strip, the two measures shared no scoring token, and a
+    # cosine alone (weight 0.55) cannot reach the 0.58 threshold.
+    trace = verdict.score_matrix(
+        registered(registered_measure), [reported("time to complete 50 m swimming test")], FixedCosine(0.65)
+    )[0][0]
+    assert verdict.matchable(trace)
+
+
+def test_a_time_trial_still_does_not_match_a_time_to_event_outcome():
+    trace = verdict.score_matrix(registered("Time-trials"), [reported("time to first stroke")], FixedCosine(0.65))[0][0]
+    assert not verdict.matchable(trace)
+
+
+def test_two_arms_of_one_measure_are_the_same_measure_text():
+    arms = [verdict.matching_text(o.text) for o in registered("Pain (Placebo Group)") + registered("Pain (Sham Arm)")]
+    assert arms[0] == arms[1] == "pain"
+
+
+@needs_model
+def test_a_time_trial_matches_a_timed_distance_test_with_the_real_embedder(embedder):
+    assert matches(embedder, "time-trials", "time to complete 50 m swimming test")
+    assert matches(embedder, "Time-trials (Placebo Group)", "time to complete 50 m swimming test")

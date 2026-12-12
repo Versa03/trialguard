@@ -36,6 +36,9 @@ COARSE_FROM_FINE = frozenset(
         "SECONDARY_PROMOTED",
     }
 )
+# The gold labels have no class for "reported only as a baseline characteristic". It is not a reported outcome,
+# so it is scored as it was before the status existed and benchmark numbers stay comparable across commits.
+SCORED_AS = {"BASELINE_CHARACTERISTIC": "MISSING_SECONDARY"}
 HOLDOUT_LOCK_NAME = "HOLDOUT_LOCK"
 LOCK_SLOTS = ("trialguard", "baseline")
 MIN_HOLDOUT_N = 12
@@ -325,7 +328,7 @@ def _registered_predictions(decisions: Any) -> dict[str, str]:
         registered_id = decision.registered_id
         if registered_id is None:
             continue
-        category = _label(decision.category)
+        category = SCORED_AS.get(_label(decision.category), _label(decision.category))
         rank = (0 if category != "MATCHED_EXACT" else 1, order)
         if registered_id not in best or rank < best[registered_id][0]:
             best[registered_id] = (rank, category)

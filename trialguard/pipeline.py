@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
-from trialguard import canon, verdict
+from trialguard import canon, descriptors, verdict
 from trialguard.consensus import consensus
 from trialguard.extract import extract
 from trialguard.llm import LLMClient
@@ -114,7 +114,8 @@ def audit(
             }
         )
         for d in verdict.decide(
-            registered, canonical_reported, embedder, suppress_missing=paper.abstract_only
+            registered, canonical_reported, embedder, suppress_missing=paper.abstract_only,
+            baseline_reported=descriptors.reported_as_baseline(registry.outcomes, paper),
         )
     )
     return AuditResult(
