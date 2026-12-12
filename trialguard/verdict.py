@@ -306,25 +306,63 @@ def is_sibling_timepoint(
     )
 
 
-def is_restatement(rep: CanonicalOutcome, twin: CanonicalOutcome) -> bool:
-    """The same measure, metric and timepoint stated again, as papers do in the abstract, methods, results and tables.
+def is_restatement(
+    rep: CanonicalOutcome, twin: CanonicalOutcome, registered_days: Sequence[int | None]
+) -> bool:
+    """The same measure, metric, cutoff and timepoint stated again, as papers do in the abstract, methods, results
+    and tables.
 
-    Explicit roles must agree: a report the paper calls primary next to one it calls secondary is a role conflict to
-    surface, not a restatement to fold away.
+    Explicit roles must agree, and any conflict or cutoff veto rules it out ("HbA1c < 7%" is not "HbA1c >= 7%"). When
+    only one side has a timepoint, it must be one the registry lists for this outcome, so a report at an unregistered
+    timepoint is never folded away.
     """
     if "unspecified" not in (rep.role, twin.role) and rep.role != twin.role:
         return False
     if measure_tokens(rep) != measure_tokens(twin) or metric_changed(twin, rep):
         return False
-    return rep.timepoint_days is None or twin.timepoint_days is None or timepoints_agree(rep.timepoint_days, twin.timepoint_days)
+    if canon.conflict(twin, rep) or threshold_conflict(twin, rep):
+        return False
+    a, b = rep.timepoint_days, twin.timepoint_days
+    if a is not None and b is not None:
+        return timepoints_agree(a, b)
+    timed = a if a is not None else b
+    listed = [d for d in registered_days if d is not None]
+    return timed is None or not listed or any(timepoints_agree(timed, d) for d in listed)
 
 
-def declared(rep: CanonicalOutcome, restatements: Sequence[CanonicalOutcome]) -> CanonicalOutcome:
+def restatements(
+    matches: dict[str, tuple[int, int]], groups: dict[str, list[int]], unexplained: Sequence[int],
+    registered: Sequence[CanonicalOutcome], reported: Sequence[CanonicalOutcome],
+) -> dict[str, list[int]]:
+    """Unexplained reports that restate exactly one matched report.
+
+    A report restating several matched outcomes is ambiguous and stays visible, so the verdict never depends on
+    registry order. When the copies of one outcome declare conflicting explicit roles, only the role-less copies are
+    folded in; the copies carrying a role stay visible as NEW, so the conflict is surfaced.
+    """
+    owners: dict[int, list[str]] = {}
+    for j in unexplained:
+        for s, (i0, j0) in matches.items():
+            days = [registered[i].timepoint_days for i in groups[s]]
+            if is_restatement(reported[j], reported[j0], days):
+                owners.setdefault(j, []).append(s)
+    found: dict[str, list[int]] = {s: [] for s in matches}
+    for j, owned in owners.items():
+        if len(owned) == 1:
+            found[owned[0]].append(j)
+    for s, js in found.items():
+        roles = {reported[k].role for k in [matches[s][1], *js]} - {"unspecified"}
+        if len(roles) > 1:
+            found[s] = [k for k in js if reported[k].role == "unspecified"]
+    return found
+
+
+def declared(rep: CanonicalOutcome, restated_by: Sequence[CanonicalOutcome]) -> CanonicalOutcome:
     """A role-less report takes the role the paper declares for the same outcome elsewhere ("secondary outcomes
     were ..."), so a demotion stated in the methods is not hidden by a role-less results row."""
     if rep.role != "unspecified":
         return rep
-    roles = {r.role for r in restatements} - {"unspecified"}
+    roles = {r.role for r in restated_by} - {"unspecified"}
     return rep.model_copy(update={"role": roles.pop()}) if len(roles) == 1 else rep
 
 
@@ -353,18 +391,21 @@ def decide(
         if j in explained:
             continue
         for s, matched in matches.items():
-            if is_sibling_timepoint(j, matched, groups[s], registered, reported, traces) or is_restatement(
-                reported[j], reported[matched[1]]
-            ):
+            if is_sibling_timepoint(j, matched, groups[s], registered, reported, traces):
                 absorbed[s].append(j)
                 explained.add(j)
                 break
+
+    restated = restatements(matches, groups, [j for j in range(len(reported)) if j not in explained], registered, reported)
+    for s, js in restated.items():
+        absorbed[s].extend(js)
+        explained.update(js)
 
     out: list[Decision] = []
     for s, items in groups.items():
         if s in matches:
             i, j = matches[s]
-            rep = declared(reported[j], [reported[k] for k in absorbed[s]])
+            rep = declared(reported[j], [reported[k] for k in restated[s]])
             category = classify(registered[i], rep)
             out.append(Decision(
                 category=category, major=is_major(category, registered[i].role), registered_id=s,

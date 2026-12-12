@@ -316,3 +316,37 @@ def test_a_restatement_with_a_conflicting_declared_role_stays_visible(embedder):
     decisions = verdict.decide(registered("Fertilization rate"), reps, embedder)
     assert categories(decisions) == [("P1", 2, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
     assert decisions[0].absorbed == (0,)
+
+
+@needs_model
+def test_conflicting_declared_roles_surface_even_when_the_role_less_copy_wins(embedder):
+    reps = [reported("fertilization rate", 0, "unspecified", "12 weeks"), reported("fertilization rate", 1, "primary"),
+            reported("fertilization rate", 2, "secondary")]
+    decisions = verdict.decide(registered("Fertilization rate", "secondary", "12 weeks"), reps, embedder)
+    assert verdict.is_discrepant(decisions)
+    assert (None, 1, Category.NEW_PRIMARY) in categories(decisions)
+
+
+@needs_model
+def test_an_opposite_cutoff_is_not_a_restatement(embedder):
+    reps = [reported("proportion of patients with HbA1c < 7%", 0),
+            reported("proportion of patients with HbA1c >= 7%", 1, "secondary")]
+    decisions = verdict.decide(registered("Proportion of patients with HbA1c < 7%"), reps, embedder)
+    assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
+
+
+@needs_model
+def test_an_ambiguous_restatement_does_not_depend_on_registry_order(embedder):
+    p1, s1 = registered("HbA1c", "primary", "12 weeks", "P1"), registered("HbA1c", "secondary", "52 weeks", "S1")
+    reps = [reported("HbA1c", 0, "unspecified", "12 weeks"), reported("HbA1c", 1, "unspecified", "52 weeks"),
+            reported("HbA1c", 2, "secondary")]
+    forward, backward = verdict.decide(p1 + s1, reps, embedder), verdict.decide(s1 + p1, reps, embedder)
+    assert sorted(categories(forward), key=str) == sorted(categories(backward), key=str)
+    assert not verdict.is_discrepant(forward)
+
+
+@needs_model
+def test_a_report_at_an_unregistered_timepoint_is_not_folded_into_a_timeless_match(embedder):
+    reps = [reported("HbA1c", 0, "primary"), reported("HbA1c", 1, "unspecified", "26 weeks")]
+    decisions = verdict.decide(registered("HbA1c", "primary", "12 weeks"), reps, embedder)
+    assert (None, 1, Category.NEW_SECONDARY) in categories(decisions)
