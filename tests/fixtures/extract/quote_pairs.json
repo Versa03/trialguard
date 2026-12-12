@@ -1,0 +1,158 @@
+[
+  {
+    "id": "hyphen-wrap",
+    "kind": "exact",
+    "paper": "The primary outcome was myocar-\ndial infarction within 12 months.",
+    "quote": "myocardial infarction"
+  },
+  {
+    "id": "ligature-ffi",
+    "kind": "exact",
+    "paper": "Eﬃcacy was assessed by the investigator.",
+    "quote": "efficacy was assessed"
+  },
+  {
+    "id": "curly-double-quotes",
+    "kind": "exact",
+    "paper": "The “primary” endpoint was met.",
+    "quote": "the \"primary\" endpoint"
+  },
+  {
+    "id": "en-dash-range",
+    "kind": "exact",
+    "paper": "Treatment continued for 12–24 weeks.",
+    "quote": "12-24 weeks"
+  },
+  {
+    "id": "em-dash",
+    "kind": "exact",
+    "paper": "Randomised controlled trial—placebo controlled.",
+    "quote": "trial-placebo controlled"
+  },
+  {
+    "id": "minus-sign",
+    "kind": "exact",
+    "paper": "Mean change of −2.4 points from baseline.",
+    "quote": "change of -2.4 points"
+  },
+  {
+    "id": "double-space",
+    "kind": "exact",
+    "paper": "Systolic blood  pressure was measured.",
+    "quote": "systolic blood pressure"
+  },
+  {
+    "id": "line-break",
+    "kind": "exact",
+    "paper": "Heart\nfailure hospitalisation occurred.",
+    "quote": "heart failure hospitalisation"
+  },
+  {
+    "id": "tab-whitespace",
+    "kind": "exact",
+    "paper": "Left\tventricular ejection fraction.",
+    "quote": "left ventricular ejection fraction"
+  },
+  {
+    "id": "fullwidth-nfkc",
+    "kind": "exact",
+    "paper": "ＡＳＡ was administered daily.",
+    "quote": "ASA was administered"
+  },
+  {
+    "id": "non-breaking-space",
+    "kind": "exact",
+    "paper": "Body\u00a0mass index was recorded.",
+    "quote": "body mass index"
+  },
+  {
+    "id": "hyphen-wrap-with-indent",
+    "kind": "exact",
+    "paper": "The cardiovas-\n cular endpoint was fatal.",
+    "quote": "cardiovascular endpoint"
+  },
+  {
+    "id": "ligature-fi",
+    "kind": "exact",
+    "paper": "Death was conﬁrmed by review.",
+    "quote": "death was confirmed"
+  },
+  {
+    "id": "curly-apostrophe",
+    "kind": "exact",
+    "paper": "The patient’s condition improved.",
+    "quote": "the patient's condition"
+  },
+  {
+    "id": "soft-hyphen",
+    "kind": "exact",
+    "paper": "Hyper\u00adtension was treated.",
+    "quote": "hypertension was treated"
+  },
+  {
+    "id": "long-exact",
+    "kind": "exact",
+    "paper": "Progression-free survival was longer with treatment.",
+    "quote": "Progression-Free Survival was longer with treatment"
+  },
+  {
+    "id": "paraphrase-colon",
+    "kind": "fuzzy",
+    "paper": "The primary endpoint was all-cause mortality at 12 months.",
+    "quote": "primary endpoint: all-cause mortality at 12 months"
+  },
+  {
+    "id": "paraphrase-comma",
+    "kind": "fuzzy",
+    "paper": "Secondary outcomes included stroke and myocardial infarction.",
+    "quote": "secondary outcomes include stroke and myocardial infarction"
+  },
+  {
+    "id": "hyphen-vs-space",
+    "kind": "fuzzy",
+    "paper": "Progression-free survival was assessed.",
+    "quote": "progression free survival was assessed"
+  },
+  {
+    "id": "leading-article",
+    "kind": "fuzzy",
+    "paper": "The incidence of adverse events was 12%.",
+    "quote": "incidence of adverse events was 12%"
+  },
+  {
+    "id": "ci-en-dash",
+    "kind": "exact",
+    "paper": "Hazard ratio 0.75 (95% CI 0.65–0.86).",
+    "quote": "hazard ratio 0.75 (95% ci 0.65-0.86)"
+  },
+  {
+    "id": "quote-newline",
+    "kind": "exact",
+    "paper": "All-cause mortality was reduced.",
+    "quote": "all-cause\nmortality was reduced"
+  },
+  {
+    "id": "ligature-fl",
+    "kind": "exact",
+    "paper": "Blood ﬂow was restored.",
+    "quote": "blood flow was restored"
+  },
+  {
+    "id": "fullwidth-double-quotes",
+    "kind": "exact",
+    "paper": "“Severe” adverse events were rare.",
+    "quote": "\"severe\" adverse events"
+  },
+  {
+    "id": "ligature-ff",
+    "kind": "exact",
+    "paper": "The treatment eﬀect was significant.",
+    "quote": "treatment effect was significant"
+  },
+  {
+    "id": "multiline-blank",
+    "kind": "exact",
+    "paper": "Body weight\n\n  change at week 24.",
+    "quote": "body weight change at week 24"
+  }
+]
