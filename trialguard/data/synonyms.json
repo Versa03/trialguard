@@ -138,6 +138,7 @@
       "contexts": {
         "per": "os",
         "visual acuity": "eye",
+        "bcva in": "eye",
         "ocular": "eye",
         "eye": "eye"
       }
@@ -264,9 +265,9 @@
     "including", "number", "approximately", "respectively"
   ],
   "singular_exceptions": [
-    "diabetes", "analysis", "analyses", "basis", "crisis", "prognosis",
+    "diabetes", "analysis", "basis", "crisis", "prognosis",
     "sepsis", "thrombosis", "diagnosis", "status", "fibrosis", "sclerosis",
     "psychosis", "cirrhosis", "nephritis", "arthritis", "hepatitis",
-    "meningitis", "acidosis", "odds", "measles", "herpes", "news"
+    "meningitis", "acidosis", "odds", "measles", "herpes", "news", "glasses"
   ]
 }
