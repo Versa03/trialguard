@@ -13,7 +13,7 @@ from trialguard.extract import (
     extract,
     extract_two_pass,
 )
-from trialguard.llm import LLMError, OpenAICompatibleClient
+from trialguard.llm import LLMError, LLMResponseError, OpenAICompatibleClient
 from trialguard.models import (
     ExtractedOutcome,
     Paper,
@@ -48,7 +48,7 @@ def outcome(**overrides) -> dict:
         "metric": "risk ratio",
         "timepoint_raw": "12 months",
         "reported_role": "primary",
-        "quote": "all-cause mortality",
+        "quote": "all-cause mortality at 12 months",
         "section": "results",
     }
     data.update(overrides)
@@ -84,11 +84,35 @@ def valid_payloads() -> list[dict]:
         {"outcomes": []},
         {
             "outcomes": [
-                outcome(measure="quality of life", quote="quality of life"),
-                outcome(measure="all-cause mortality", quote="All-cause mortality"),
+                outcome(
+                    measure="quality of life",
+                    quote="quality of life improved",
+                ),
+                outcome(quote="All-cause mortality was 12% versus 15%"),
             ]
         },
     ]
+
+
+def completion_response(
+    content: object,
+    *,
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+    finish_reason: str = "stop",
+) -> dict:
+    return {
+        "choices": [
+            {
+                "message": {"content": content},
+                "finish_reason": finish_reason,
+            }
+        ],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+        },
+    }
 
 
 def test_normalize_for_alignment_handles_paper_noise() -> None:
@@ -101,12 +125,61 @@ def test_normalize_for_alignment_handles_paper_noise() -> None:
     assert normalize_for_alignment("a\n\t b") == "a b"
 
 
+def test_normalize_rejoins_soft_hyphen_wraps() -> None:
+    assert (
+        normalize_for_alignment("myocar\u00ad\ndial infarction")
+        == "myocardial infarction"
+    )
+    assert (
+        normalize_for_alignment("myocar\u00ad \n  dial") == "myocardial"
+    )
+
+
+def test_normalize_keeps_sign_before_number_at_line_end() -> None:
+    assert (
+        normalize_for_alignment("Mean change of \u2212\n2.4 points")
+        == "mean change of -2.4 points"
+    )
+    assert normalize_for_alignment("a score of 3\u2013\n4 points") == "a score of 3-4 points"
+
+
+def test_normalize_keeps_separator_dash_before_words() -> None:
+    assert normalize_for_alignment("Table 1 -\nOutcomes") == "table 1 - outcomes"
+    assert normalize_for_alignment("trial\u2014\nplacebo") == "trial- placebo"
+
+
+def test_normalize_only_rejoins_hyphen_between_letters() -> None:
+    assert normalize_for_alignment("myocar-\ndial") == "myocardial"
+    assert normalize_for_alignment("12-\nweeks") == "12- weeks"
+    assert normalize_for_alignment("12-\n24") == "12-24"
+
+
 def test_align_quote_exact_fast_path() -> None:
     paper_norm = normalize_for_alignment("The primary outcome was all-cause mortality.")
-    score, start, end = align_quote(paper_norm, "all-cause mortality")
+    score, start, end = align_quote(
+        paper_norm, "the primary outcome was all-cause mortality"
+    )
     assert score == 100.0
     assert start is not None and end is not None
-    assert paper_norm[start:end] == "all-cause mortality"
+    assert paper_norm[start:end] == "the primary outcome was all-cause mortality"
+
+
+@pytest.mark.parametrize("quote", ["e", "the", "heart fail", "for 24 mo"])
+def test_trivial_quotes_do_not_align(quote: str) -> None:
+    paper_norm = normalize_for_alignment(
+        "The primary outcome was all-cause mortality at 12 months."
+    )
+    assert align_quote(paper_norm, quote) == (0.0, None, None)
+
+
+def test_quote_longer_than_paper_does_not_align() -> None:
+    paper_norm = normalize_for_alignment("Results showed reduced mortality.")
+    fabricated = (
+        "Fabricated preamble here. results showed reduced mortality. "
+        "Fabricated postscript here."
+    )
+    assert len(normalize_for_alignment(fabricated)) > len(paper_norm)
+    assert align_quote(paper_norm, fabricated) == (0.0, None, None)
 
 
 def test_quote_corpus_aligns_with_correct_offsets() -> None:
@@ -114,9 +187,12 @@ def test_quote_corpus_aligns_with_correct_offsets() -> None:
     assert len(pairs) >= 20
 
     aligned = 0
+    fuzzy_seen = 0
     for pair in pairs:
         paper_norm = normalize_for_alignment(pair["paper"])
         quote_norm = normalize_for_alignment(pair["quote"])
+        if pair["kind"] == "fuzzy":
+            assert paper_norm.find(quote_norm) == -1
         score, start, end = align_quote(paper_norm, pair["quote"])
 
         if score < 92 or start is None or end is None:
@@ -127,9 +203,36 @@ def test_quote_corpus_aligns_with_correct_offsets() -> None:
         if pair["kind"] == "exact":
             assert fragment == quote_norm
         else:
+            fuzzy_seen += 1
             assert fuzz.ratio(fragment, quote_norm) >= 90
+            if "expected" in pair:
+                assert pair["expected"] in fragment
 
     assert aligned / len(pairs) >= 0.95
+    assert fuzzy_seen >= 8
+
+
+def test_fuzzy_offsets_snap_to_word_boundaries() -> None:
+    paper_norm = normalize_for_alignment(
+        "The primary endpoint was all-cause mortality at 12 months."
+    )
+    score, start, end = align_quote(
+        paper_norm, "primary endpoint: all-cause mortality at 12 months"
+    )
+    assert score >= 92
+    assert start is not None and end is not None
+    assert paper_norm[start:end] == "primary endpoint was all-cause mortality at 12 months"
+
+    paper_norm = normalize_for_alignment(
+        "Secondary outcomes included stroke and myocardial infarction."
+    )
+    score, start, end = align_quote(
+        paper_norm, "secondary outcomes include stroke and myocardial infarction"
+    )
+    assert score >= 92
+    assert start is not None and end is not None
+    fragment = paper_norm[start:end]
+    assert fragment == "secondary outcomes included stroke and myocardial infarction"
 
 
 def test_fabricated_quote_does_not_align() -> None:
@@ -187,6 +290,68 @@ def test_build_prompt_includes_sections_and_tables() -> None:
     assert "| All-cause mortality | 12% | 15% |" in prompt
 
 
+def test_build_prompt_does_not_duplicate_table_sections() -> None:
+    table_md = "| Outcome | Treatment | Control |\n| All-cause mortality | 12% | 15% |"
+    paper = Paper(
+        source="oa_xml",
+        text=f"Results text.\n{table_md}",
+        sections=(
+            PaperSection(name="results", text="Results text."),
+            PaperSection(name="table", text=table_md),
+        ),
+        tables=(table_md,),
+    )
+    prompt = build_prompt(paper)
+    assert prompt.count(table_md) == 1
+    assert "[TABLE]" in prompt
+    assert "[TABLES]" not in prompt
+
+
+def test_build_prompt_appends_tables_when_no_table_section() -> None:
+    table_md = "| Outcome | Result |\n| Mortality | 12% |"
+    paper = Paper(
+        source="oa_xml",
+        text=f"Results text.\n{table_md}",
+        sections=(PaperSection(name="results", text="Results text."),),
+        tables=(table_md,),
+    )
+    prompt = build_prompt(paper)
+    assert prompt.count(table_md) == 1
+    assert "[TABLES]" in prompt
+
+
+def test_build_prompt_falls_back_to_paper_text() -> None:
+    paper = Paper(source="abstract_only", text="Only the abstract text.", sections=(), tables=())
+    prompt = build_prompt(paper)
+    assert "Only the abstract text." in prompt
+
+
+def test_build_prompt_covers_recall_edge_cases() -> None:
+    prompt = build_prompt(make_paper()).lower()
+    assert "adverse-event" in prompt
+    assert "post-hoc" in prompt
+    assert "table" in prompt
+    assert "one entry per timepoint" in prompt
+    assert "proportion" in prompt
+    assert "this trial" in prompt
+    assert "verbatim" in prompt
+    assert '"table"' in prompt or '"other"' in prompt
+
+
+def test_build_prompt_skips_references_section() -> None:
+    paper = Paper(
+        source="oa_xml",
+        text="Real results. Smith J cited trial.",
+        sections=(
+            PaperSection(name="results", text="Real results."),
+            PaperSection(name="references", text="Smith J cited trial."),
+        ),
+    )
+    prompt = build_prompt(paper)
+    assert "Real results." in prompt
+    assert "Smith J cited trial." not in prompt
+
+
 @pytest.mark.parametrize("payload", valid_payloads())
 def test_fake_llm_outputs_that_match_schema_validate(payload: dict) -> None:
     for item in payload["outcomes"]:
@@ -215,6 +380,20 @@ def test_malformed_first_response_triggers_exactly_one_retry() -> None:
     assert usage.usd == pytest.approx(0.003)
 
 
+def test_retry_prompt_notes_the_previous_error() -> None:
+    fake = FakeLLM(
+        [
+            ({"not_outcomes": []}, Usage()),
+            ({"outcomes": []}, Usage()),
+        ]
+    )
+    extract(make_paper(), fake)
+    assert len(fake.calls) == 2
+    assert fake.calls[1]["prompt"] != fake.calls[0]["prompt"]
+    assert "rejected" in fake.calls[1]["prompt"]
+    assert "outcomes" in fake.calls[1]["prompt"]
+
+
 def test_two_malformed_responses_raise_clear_error() -> None:
     fake = FakeLLM(
         [
@@ -226,6 +405,14 @@ def test_two_malformed_responses_raise_clear_error() -> None:
         extract(make_paper(), fake)
     assert len(fake.calls) == 2
     assert "2 attempts" in str(excinfo.value)
+
+
+def test_blank_measure_is_rejected() -> None:
+    bad = {"outcomes": [outcome(measure="   ")]}
+    fake = FakeLLM([(bad, Usage()), (bad, Usage())])
+    with pytest.raises(ExtractionError):
+        extract(make_paper(), fake)
+    assert len(fake.calls) == 2
 
 
 def test_exact_duplicate_outcomes_are_deduplicated() -> None:
@@ -268,7 +455,7 @@ def test_two_pass_merges_and_dedupes_by_measure_and_timepoint() -> None:
                         outcome(
                             measure="overall survival",
                             timepoint_raw="12 Months",
-                            quote="All-cause mortality was 12%",
+                            quote="All-cause mortality was 12% versus 15%",
                             section="results",
                         ),
                         outcome(
@@ -288,12 +475,138 @@ def test_two_pass_merges_and_dedupes_by_measure_and_timepoint() -> None:
     assert len(fake.calls) == 2
     assert "[ABSTRACT]" in fake.calls[0]["prompt"]
     assert "[METHODS]" in fake.calls[0]["prompt"]
-    assert "[RESULTS]" not in fake.calls[0]["prompt"]
-    assert "[RESULTS]" in fake.calls[1]["prompt"]
+    assert "All-cause mortality was 12% versus 15%" not in fake.calls[0]["prompt"]
+    assert "All-cause mortality was 12% versus 15%" in fake.calls[1]["prompt"]
     assert "[TABLES]" in fake.calls[1]["prompt"]
     assert [item.outcome.measure for item in aligned] == ["Overall survival", "Quality of life"]
     assert usage.input_tokens == 30
     assert usage.output_tokens == 7
+
+
+def test_two_pass_keeps_other_sections_in_second_pass() -> None:
+    paper = Paper(
+        source="oa_xml",
+        text="Abstract text here. Supplementary outcome details follow.",
+        sections=(
+            PaperSection(name="abstract", text="Abstract text here."),
+            PaperSection(name="other", text="Supplementary outcome details follow."),
+        ),
+    )
+    fake = FakeLLM(
+        [
+            ({"outcomes": []}, Usage()),
+            ({"outcomes": []}, Usage()),
+        ]
+    )
+    extract_two_pass(paper, fake)
+    assert len(fake.calls) == 2
+    assert "Supplementary outcome details follow." not in fake.calls[0]["prompt"]
+    assert "Supplementary outcome details follow." in fake.calls[1]["prompt"]
+
+
+def test_two_pass_prefers_aligned_and_richer_duplicate() -> None:
+    paper = Paper(
+        source="oa_xml",
+        text=(
+            "Abstract mentions overall survival at 12 months. "
+            "Results: overall survival hazard ratio 0.80 at 12 months."
+        ),
+        sections=(
+            PaperSection(
+                name="abstract",
+                text="Abstract mentions overall survival at 12 months.",
+            ),
+            PaperSection(
+                name="results",
+                text="Results: overall survival hazard ratio 0.80 at 12 months.",
+            ),
+        ),
+    )
+    fake = FakeLLM(
+        [
+            (
+                {
+                    "outcomes": [
+                        outcome(
+                            measure="Overall survival",
+                            timepoint_raw="12 months",
+                            metric=None,
+                            reported_role="unspecified",
+                            quote="overall survival at 12 months",
+                            section="abstract",
+                        )
+                    ]
+                },
+                Usage(),
+            ),
+            (
+                {
+                    "outcomes": [
+                        outcome(
+                            measure="overall survival",
+                            timepoint_raw="12 months",
+                            metric="hazard ratio",
+                            reported_role="secondary",
+                            quote="overall survival hazard ratio 0.80 at 12 months",
+                            section="results",
+                        )
+                    ]
+                },
+                Usage(),
+            ),
+        ]
+    )
+    aligned, _ = extract_two_pass(paper, fake)
+    assert len(aligned) == 1
+    item = aligned[0]
+    assert item.outcome.metric == "hazard ratio"
+    assert item.outcome.reported_role == "secondary"
+    assert item.aligned
+
+
+def test_distinct_metrics_at_same_timepoint_survive() -> None:
+    paper = Paper(
+        source="oa_xml",
+        text=(
+            "HbA1c mean change was -0.5%. "
+            "HbA1c responder proportion was 40% at 24 weeks."
+        ),
+        sections=(
+            PaperSection(
+                name="results",
+                text=(
+                    "HbA1c mean change was -0.5%. "
+                    "HbA1c responder proportion was 40% at 24 weeks."
+                ),
+            ),
+        ),
+    )
+    fake = FakeLLM(
+        [
+            (
+                {
+                    "outcomes": [
+                        outcome(
+                            measure="HbA1c",
+                            timepoint_raw="24 weeks",
+                            metric="mean change",
+                            quote="hba1c mean change was -0.5%",
+                        ),
+                        outcome(
+                            measure="HbA1c",
+                            timepoint_raw="24 weeks",
+                            metric="proportion",
+                            quote="hba1c responder proportion was 40%",
+                        ),
+                    ]
+                },
+                Usage(),
+            )
+        ]
+    )
+    aligned, _ = extract(paper, fake)
+    assert len(aligned) == 2
+    assert {item.outcome.metric for item in aligned} == {"mean change", "proportion"}
 
 
 def test_openai_client_request_shape_and_cost(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -312,10 +625,9 @@ def test_openai_client_request_shape_and_cost(monkeypatch: pytest.MonkeyPatch) -
         captured["body"] = json.loads(request.content)
         return httpx.Response(
             200,
-            json={
-                "choices": [{"message": {"content": json.dumps({"outcomes": []})}}],
-                "usage": {"prompt_tokens": 1000, "completion_tokens": 500},
-            },
+            json=completion_response(
+                json.dumps({"outcomes": []}), prompt_tokens=1000, completion_tokens=500
+            ),
         )
 
     http = httpx.Client(transport=httpx.MockTransport(handler))
@@ -338,6 +650,32 @@ def test_openai_client_request_shape_and_cost(monkeypatch: pytest.MonkeyPatch) -
     assert usage.usd == pytest.approx(0.0003 + 0.00125)
 
 
+def test_reasoning_effort_defaults_to_none_only_for_gemini_flash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("TRIALGUARD_LLM_REASONING_EFFORT", raising=False)
+    monkeypatch.delenv("TRIALGUARD_LLM_MODEL", raising=False)
+    bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=completion_response('{"outcomes": []}'))
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+
+    with OpenAICompatibleClient(http, model="gemini-2.5-flash") as client:
+        client.complete_json("p", OUTCOME_SCHEMA)
+    assert bodies[-1]["reasoning_effort"] == "none"
+
+    with OpenAICompatibleClient(http, model="gemini-2.5-pro") as client:
+        client.complete_json("p", OUTCOME_SCHEMA)
+    assert "reasoning_effort" not in bodies[-1]
+
+    with OpenAICompatibleClient(http, model="gpt-4o-mini") as client:
+        client.complete_json("p", OUTCOME_SCHEMA)
+    assert "reasoning_effort" not in bodies[-1]
+
+
 def test_openai_client_omits_reasoning_effort_when_empty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -346,13 +684,7 @@ def test_openai_client_omits_reasoning_effort_when_empty(
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured["body"] = json.loads(request.content)
-        return httpx.Response(
-            200,
-            json={
-                "choices": [{"message": {"content": '{"outcomes": []}'}}],
-                "usage": {"prompt_tokens": 0, "completion_tokens": 0},
-            },
-        )
+        return httpx.Response(200, json=completion_response('{"outcomes": []}'))
 
     client = OpenAICompatibleClient(httpx.Client(transport=httpx.MockTransport(handler)))
     client.complete_json("prompt", OUTCOME_SCHEMA)
@@ -365,26 +697,157 @@ def test_openai_client_never_logs_api_key(
     monkeypatch.setenv("TRIALGUARD_LLM_API_KEY", "super-secret-key-value")
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "choices": [{"message": {"content": '{"outcomes": []}'}}],
-                "usage": {"prompt_tokens": 1, "completion_tokens": 1},
-            },
-        )
+        return httpx.Response(200, json=completion_response('{"outcomes": []}'))
 
     caplog.set_level("DEBUG")
     client = OpenAICompatibleClient(httpx.Client(transport=httpx.MockTransport(handler)))
     client.complete_json("prompt", OUTCOME_SCHEMA)
     assert "super-secret-key-value" not in caplog.text
+    assert "super-secret-key-value" not in repr(client)
 
 
-def test_openai_client_raises_on_http_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TRIALGUARD_LLM_API_KEY", "test-key")
+def test_openai_client_repr_hides_api_key() -> None:
+    client = OpenAICompatibleClient(api_key="sk-live-secret", model="m")
+    assert "sk-live-secret" not in repr(client)
+    assert "m" in repr(client)
+
+
+def test_openai_client_raises_on_http_error_with_status_and_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TRIALGUARD_LLM_API_KEY", "leak-me-not")
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(500, text="upstream exploded")
+        return httpx.Response(400, text='INVALID_ARGUMENT for key leak-me-not ' + "x" * 2000)
 
     client = OpenAICompatibleClient(httpx.Client(transport=httpx.MockTransport(handler)))
-    with pytest.raises(LLMError):
+    with pytest.raises(LLMError) as excinfo:
         client.complete_json("prompt", OUTCOME_SCHEMA)
+    message = str(excinfo.value)
+    assert "HTTP 400" in message
+    assert "INVALID_ARGUMENT" in message
+    assert "leak-me-not" not in message
+    assert len(message) < 1200
+
+
+def test_usage_from_failed_attempt_is_summed_on_retry() -> None:
+    requests: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        if len(requests) == 1:
+            return httpx.Response(
+                200,
+                json=completion_response(
+                    "{this is not json", prompt_tokens=100, completion_tokens=40
+                ),
+            )
+        return httpx.Response(
+            200,
+            json=completion_response(
+                json.dumps({"outcomes": [outcome()]}),
+                prompt_tokens=200,
+                completion_tokens=90,
+            ),
+        )
+
+    client = OpenAICompatibleClient(httpx.Client(transport=httpx.MockTransport(handler)))
+    aligned, usage = extract(make_paper(), client)
+
+    assert len(requests) == 2
+    assert "rejected" in requests[1]["messages"][0]["content"]
+    assert len(aligned) == 1
+    assert usage.input_tokens == 300
+    assert usage.output_tokens == 130
+
+
+def test_markdown_fenced_json_is_parsed() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=completion_response(
+                "```json\n" + json.dumps({"outcomes": []}) + "\n```",
+                prompt_tokens=5,
+                completion_tokens=3,
+            ),
+        )
+
+    client = OpenAICompatibleClient(httpx.Client(transport=httpx.MockTransport(handler)))
+    payload, usage = client.complete_json("prompt", OUTCOME_SCHEMA)
+    assert payload == {"outcomes": []}
+    assert usage.input_tokens == 5
+
+
+def test_content_none_and_finish_reason_length_are_failed_attempts() -> None:
+    responses = iter(
+        [
+            completion_response(None, prompt_tokens=10, completion_tokens=5),
+            completion_response(
+                json.dumps({"outcomes": []}),
+                prompt_tokens=10,
+                completion_tokens=5,
+                finish_reason="length",
+            ),
+            completion_response(
+                json.dumps({"outcomes": []}), prompt_tokens=10, completion_tokens=5
+            ),
+        ]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=next(responses))
+
+    client = OpenAICompatibleClient(httpx.Client(transport=httpx.MockTransport(handler)))
+    for _ in range(2):
+        with pytest.raises(LLMResponseError) as excinfo:
+            client.complete_json("prompt", OUTCOME_SCHEMA)
+        assert excinfo.value.usage.input_tokens == 10
+        assert excinfo.value.usage.output_tokens == 5
+    payload, usage = client.complete_json("prompt", OUTCOME_SCHEMA)
+    assert payload == {"outcomes": []}
+    assert usage.input_tokens == 10
+    assert usage.output_tokens == 5
+
+
+def test_llm_response_error_carries_usage() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=completion_response("garbage{", prompt_tokens=7, completion_tokens=3),
+        )
+
+    client = OpenAICompatibleClient(httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(LLMResponseError) as excinfo:
+        client.complete_json("prompt", OUTCOME_SCHEMA)
+    assert excinfo.value.usage.input_tokens == 7
+    assert excinfo.value.usage.output_tokens == 3
+
+
+def test_outcome_schema_is_strict_mode_legal() -> None:
+    def walk(node: object, path: str) -> None:
+        if not isinstance(node, dict):
+            return
+        node_type = node.get("type")
+        if isinstance(node_type, list):
+            assert "null" in node_type, path
+            assert all(isinstance(item, str) for item in node_type), path
+        if "properties" in node:
+            assert node.get("additionalProperties") is False, path
+            properties = node["properties"]
+            assert set(node.get("required", [])) == set(properties), path
+            for name, subschema in properties.items():
+                walk(subschema, f"{path}.{name}")
+        if node_type == "array" or "items" in node:
+            walk(node.get("items"), f"{path}[]")
+
+    walk(OUTCOME_SCHEMA, "outcome_schema")
+
+
+def test_openai_client_context_manager_closes_owned_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TRIALGUARD_LLM_BASE_URL", "http://unused.invalid")
+    with OpenAICompatibleClient() as client:
+        assert client.base_url == "http://unused.invalid"
+        inner = client._client
+    assert inner.is_closed
