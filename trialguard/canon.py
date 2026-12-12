@@ -23,20 +23,78 @@ from trialguard.models import (
 
 _DATA_PACKAGE = "trialguard.data"
 
-_UNIT_FACTORS = {"h": 1 / 24, "d": 1.0, "w": 7.0, "m": 30.44, "y": 365.0}
-_UNIT_AFTER_NUMBER = re.compile(
-    r"(?<![a-z0-9])(\d+(?:\.\d+)?)\s*(hours?|hrs?|days?|weeks?|months?|years?)"
-)
-_UNIT_BEFORE_NUMBER = re.compile(
-    r"(?<![a-z0-9])(hours?|hrs?|days?|weeks?|months?|years?)\s+(\d+(?:\.\d+)?)"
-)
-_TIMEPOINT_CUE = re.compile(
-    r"(?<![a-z0-9])(?:up to|at|after|by|until|during|from|between|within|"
-    r"throughout|over|for|in|of|on)(?![a-z0-9])"
+_UNIT_FACTORS = {"hours": 1 / 24, "days": 1.0, "weeks": 7.0, "months": 30.44, "years": 365.0}
+_UNIT_SINGULAR = {
+    "hour": "hours",
+    "day": "days",
+    "week": "weeks",
+    "month": "months",
+    "year": "years",
+}
+_UNIT_ALIASES = {
+    "wk": "weeks",
+    "wks": "weeks",
+    "mo": "months",
+    "mos": "months",
+    "yr": "years",
+    "yrs": "years",
+    "hr": "hours",
+    "hrs": "hours",
+    "h": "hours",
+}
+_UNIT_ABBREVIATION = re.compile(r"(?<![a-z0-9])(wk|wks|mo|mos|yr|yrs|hr|hrs|h)(?![a-z0-9])")
+_TOKEN = re.compile(r"\d+(?:\.\d+)?|[a-z]+|[^\sa-z0-9]")
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_WORD = re.compile(r"[a-z]+")
+_LIST_SEPARATORS = frozenset({",", "and", "or", "to", "through", "thru", "-", "–", "—", "/", "&"})
+_TIME_CUES = frozenset(
+    {
+        "at",
+        "after",
+        "by",
+        "until",
+        "during",
+        "from",
+        "between",
+        "within",
+        "over",
+        "throughout",
+        "for",
+        "in",
+        "of",
+        "on",
+        "to",
+        "up",
+        "endpoint",
+        "end",
+    }
 )
 _BASELINE = re.compile(r"(?<![a-z0-9])baselines?(?![a-z0-9])")
-_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _REPEATED_WORD = re.compile(r"(?<![a-z0-9])([a-z0-9]+)(?:\s+\1)+(?![a-z0-9])")
+_COMPOSITE_TAIL = re.compile(r"\bcomposite\b([^.;]*)")
+_LEADING_COMPOSITE_WORDS = frozenset(
+    {
+        "endpoint",
+        "outcome",
+        "measure",
+        "efficacy",
+        "safety",
+        "of",
+        "including",
+        "consisting",
+        "defined",
+        "as",
+        "the",
+        "a",
+        "an",
+        "was",
+        "were",
+        "is",
+        "primary",
+        "secondary",
+        "co",
+    }
+)
 
 
 @lru_cache(maxsize=None)
@@ -44,9 +102,12 @@ def _load(name: str) -> Any:
     return json.loads(resources.files(_DATA_PACKAGE).joinpath(name).read_text(encoding="utf-8"))
 
 
-def _phrase_pattern(phrase: str) -> re.Pattern[str]:
-    words = [re.escape(word) for word in phrase.split()]
-    return re.compile(r"(?<![a-z0-9])" + r"\s+".join(words) + r"(?![a-z0-9])")
+def _phrase_pattern(phrase: str, *, plural: bool = False) -> re.Pattern[str]:
+    words = phrase.split()
+    body = [re.escape(word) for word in words]
+    if plural and len(words[-1]) > 3:
+        body[-1] += "s?"
+    return re.compile(r"(?<![a-z0-9])" + r"\s+".join(body) + r"(?![a-z0-9])")
 
 
 @lru_cache(maxsize=None)
@@ -55,9 +116,46 @@ def _ordered(mapping_items: tuple[tuple[str, str], ...]) -> tuple[str, ...]:
     return tuple(sorted((key for key, _ in mapping_items), key=lambda key: (-len(key), key)))
 
 
-def _apply_phrases(text: str, mapping: dict[str, str]) -> str:
+def _apply_phrases(text: str, mapping: dict[str, str], *, plural: bool = False) -> str:
     for phrase in _ordered(tuple(mapping.items())):
-        text = _phrase_pattern(phrase).sub(mapping[phrase], text)
+        text = _phrase_pattern(phrase, plural=plural).sub(mapping[phrase], text)
+    return text
+
+
+@lru_cache(maxsize=None)
+def _ambiguous_acronyms() -> tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]:
+    entries: list[tuple[str, str, tuple[tuple[str, str], ...]]] = []
+    for acronym, spec in _load("synonyms.json")["ambiguous_acronyms"].items():
+        contexts = tuple(
+            (context.lower(), expansion.lower())
+            for context, expansion in sorted(
+                spec.get("contexts", {}).items(), key=lambda item: -len(item[0])
+            )
+        )
+        entries.append((re.escape(acronym), spec["expand"].lower(), contexts))
+    return tuple(entries)
+
+
+def _expand_ambiguous_acronyms(text: str) -> str:
+    """Expand short acronyms only in their uppercase form, with context guards.
+
+    Lowercasing first would turn "per os" or "cost cap" into clinical concepts.
+    """
+    for acronym, expansion, contexts in _ambiguous_acronyms():
+        pattern = re.compile(r"(?<![A-Za-z0-9])" + acronym + r"(?![A-Za-z0-9])")
+
+        def replace(
+            match: re.Match[str],
+            expansion: str = expansion,
+            contexts: tuple[tuple[str, str], ...] = contexts,
+        ) -> str:
+            before = re.sub(r"[^a-z0-9]+$", "", text[: match.start()].lower())
+            for context, context_expansion in contexts:
+                if before.endswith(context):
+                    return context_expansion
+            return expansion
+
+        text = pattern.sub(replace, text)
     return text
 
 
@@ -71,11 +169,13 @@ def _collapse_repeats(text: str) -> str:
 
 def _canonical_text(text: str) -> str:
     data = _load("synonyms.json")
-    normalised = unicodedata.normalize("NFKC", text).lower().replace("%", " percent ")
+    normalised = unicodedata.normalize("NFKC", text or "")
+    normalised = _expand_ambiguous_acronyms(normalised)
+    normalised = normalised.lower().replace("%", " percent ")
     normalised = re.sub(r"[^a-z0-9]+", " ", normalised)
-    normalised = _apply_phrases(normalised, data["acronyms"])
-    normalised = _apply_phrases(normalised, data["spellings"])
-    normalised = _apply_phrases(normalised, data["synonyms"])
+    normalised = _apply_phrases(normalised, data["acronyms"], plural=True)
+    normalised = _apply_phrases(normalised, data["spellings"], plural=True)
+    normalised = _apply_phrases(normalised, data["synonyms"], plural=True)
     normalised = _collapse_repeats(normalised)
     return re.sub(r"\s+", " ", normalised).strip()
 
@@ -97,7 +197,7 @@ def _singular(word: str) -> str:
         return word[:-3] + "y"
     if len(word) > 4 and word.endswith(("ses", "xes", "zes", "ches", "shes")):
         return word[:-2]
-    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+    if len(word) > 4 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
         return word[:-1]
     return word
 
@@ -122,20 +222,33 @@ def _token_f1(lhs: frozenset[str], rhs: frozenset[str]) -> float:
     return 2 * precision * recall / (precision + recall)
 
 
+def _known_components(text: str) -> set[str]:
+    components: set[str] = set()
+    for phrase, parts in _load("composites.json").items():
+        if _phrase_pattern(phrase).search(text):
+            components.update(_canonical_text(part) for part in parts)
+    return components
+
+
+def _composite_sentences(description: str) -> list[str]:
+    sentences = re.split(r"(?<=[.!?])\s+", description)
+    return [sentence for sentence in sentences if sentence.strip().lower().startswith("composite of")]
+
+
 def _parse_composite_phrase(raw: str) -> frozenset[str]:
-    low = unicodedata.normalize("NFKC", raw).lower()
-    match = re.search(r"\bcomposite\b(.*)", low)
+    # Expand uppercase short acronyms before lowercasing so "MI" stays a
+    # myocardial infarction inside the component list.
+    expanded = _expand_ambiguous_acronyms(unicodedata.normalize("NFKC", raw or ""))
+    low = expanded.lower()
+    match = _COMPOSITE_TAIL.search(low)
     if not match:
         return frozenset()
-    tail = re.sub(r"^[^a-z]+", " ", match.group(1))
+    tail = re.sub(r"[^a-z0-9%\s,;/+&]", " ", match.group(1))
     words = tail.split()
-    leading = {
-        "endpoint", "outcome", "measure", "efficacy", "safety", "of", "including",
-        "consisting", "defined", "as", "the", "a", "an", "was", "were",
-    }
-    while words and words[0] in leading:
+    while words and words[0] in _LEADING_COMPOSITE_WORDS:
         words.pop(0)
-    parts = re.split(r"\s*(?:,|;|/|\+|&|\band\b)\s*", " ".join(words))
+    joined = re.sub(r"\b(?:and|or|plus)\b", ",", " ".join(words))
+    parts = re.split(r"\s*[,;/+&]\s*", joined)
     components: set[str] = set()
     for part in parts:
         trimmed = re.split(r"\b(?:at|during|up to|through|by|until)\b", part)[0]
@@ -145,13 +258,30 @@ def _parse_composite_phrase(raw: str) -> frozenset[str]:
     return frozenset(components) if len(components) >= 2 else frozenset()
 
 
-def _composite(text: str, raw: str) -> tuple[bool, frozenset[str]]:
-    components: set[str] = set()
-    for phrase, parts in _load("composites.json").items():
-        if _phrase_pattern(phrase).search(text):
-            components.update(_canonical_text(part) for part in parts)
-    components.update(_parse_composite_phrase(raw))
+def _composite(
+    *,
+    measure: str,
+    description: str,
+    quote: str = "",
+    use_quote: bool = False,
+) -> tuple[bool, frozenset[str]]:
+    components = _known_components(_canonical_text(measure or description))
+    if description:
+        components |= _known_components(_canonical_text(description))
+    for raw in [measure, *_composite_sentences(description)]:
+        components |= _parse_composite_phrase(raw)
+    if use_quote and quote:
+        components |= _known_components(_canonical_text(quote))
+        components |= _parse_composite_phrase(quote)
     return bool(components), frozenset(components)
+
+
+def _is_generic_composite(measure: str) -> bool:
+    if "composite" not in measure.lower():
+        return False
+    return not _parse_composite_phrase(measure) and not _known_components(
+        _canonical_text(measure)
+    )
 
 
 def metric_class(text: str) -> MetricClass:
@@ -163,36 +293,124 @@ def metric_class(text: str) -> MetricClass:
     return MetricClass.UNKNOWN
 
 
+def _resolve_metric(primary: str | None, fallback: str | None) -> MetricClass:
+    metric = metric_class(primary) if primary and primary.strip() else MetricClass.UNKNOWN
+    if metric is MetricClass.UNKNOWN and fallback and fallback.strip():
+        metric = metric_class(fallback)
+    return metric
+
+
 def _prepare_timepoint_text(text: str) -> str:
+    # Punctuation is kept: "30 days, 6 months" must not flip "6" into "6 days".
     normalised = unicodedata.normalize("NFKC", text or "").lower()
     normalised = _BASELINE.sub(" ", normalised)
-    normalised = re.sub(r"[^a-z0-9]+", " ", normalised)
-    normalised = re.sub(r"\s+", " ", normalised).strip()
-    # "day 28" and "week 52" are the same shape as "28 days" once flipped.
-    return _UNIT_BEFORE_NUMBER.sub(lambda m: f"{m.group(2)} {m.group(1)}", normalised)
+    normalised = _UNIT_ABBREVIATION.sub(lambda m: _UNIT_ALIASES[m.group(1)], normalised)
+    return re.sub(r"\s+", " ", normalised).strip()
 
 
 def _days(value: float, unit: str) -> int:
-    return int(value * _UNIT_FACTORS[unit[0]] + 0.5)
+    if value <= 0:
+        return 0
+    days = int(value * _UNIT_FACTORS[unit] + 0.5)
+    if unit == "hours":
+        return max(1, days)
+    return days
+
+
+def _unit(token: str) -> str | None:
+    if token in _UNIT_FACTORS:
+        return token
+    return _UNIT_SINGULAR.get(token)
 
 
 def timepoint_days(text: str) -> list[int]:
     """Return one integer day offset per timepoint mentioned, in text order.
 
-    Baseline is ignored. A missing or unparseable timeframe yields an empty list.
+    Baseline and day 0 are ignored. A missing or unparseable timeframe yields an
+    empty list. A number only binds to a unit that it is adjacent to, so
+    "Phase 3, 12 months" is 12 months, not 3.
     """
     prepared = _prepare_timepoint_text(text)
+    tokens = [(match.group(0), match.start()) for match in _TOKEN.finditer(prepared)]
+    bound: set[int] = set()
+    found: list[tuple[int, int]] = []
+
+    def bind(index: int, unit: str) -> None:
+        if index in bound:
+            return
+        bound.add(index)
+        days = _days(float(tokens[index][0]), unit)
+        if days > 0:
+            found.append((tokens[index][1], days))
+
+    def scan(index: int, step: int) -> list[int]:
+        chain: list[int] = []
+        cursor = index + step
+        expect_number = True
+        first = True
+        while 0 <= cursor < len(tokens):
+            current = tokens[cursor][0]
+            if expect_number:
+                if not _NUMBER.fullmatch(current):
+                    # Separators are only list glue after a number, never before
+                    # the first one: "SF-36, week 12" must not bind 36 to weeks.
+                    if current in _LIST_SEPARATORS and not first:
+                        cursor += step
+                        continue
+                    break
+                chain.append(cursor)
+                expect_number = False
+            elif current in _LIST_SEPARATORS:
+                expect_number = True
+            else:
+                break
+            first = False
+            cursor += step
+        return chain
+
+    # "12 months": a number directly followed by its unit.
+    for index in range(len(tokens) - 1):
+        unit = _unit(tokens[index + 1][0])
+        if unit and _NUMBER.fullmatch(tokens[index][0]):
+            bind(index, unit)
+
+    # "weeks 4, 8, and 12": a unit introducing a list. A unit that already has a
+    # number before it ("24 weeks") belongs to that number, not to a new list.
+    for index, (token, _) in enumerate(tokens):
+        unit = _unit(token)
+        if not unit or (index > 0 and _NUMBER.fullmatch(tokens[index - 1][0])):
+            continue
+        for number_index in scan(index, 1):
+            bind(number_index, unit)
+
+    # "3, 6 and 12 months": a list leading into a unit.
+    for index, (token, _) in enumerate(tokens):
+        unit = _unit(token)
+        if not unit:
+            continue
+        chain = scan(index, -1)
+        if not chain:
+            continue
+        chain.reverse()
+        # "Phase 3, 12 months" / "Visit 3 (week 12)": an unlabelled leading
+        # number is dropped unless a timepoint cue (or nothing) precedes it.
+        while (
+            chain
+            and chain[0] > 0
+            and _WORD.fullmatch(tokens[chain[0] - 1][0])
+            and tokens[chain[0] - 1][0] not in _TIME_CUES
+        ):
+            chain.pop(0)
+        for number_index in chain:
+            bind(number_index, unit)
+
     days: list[int] = []
-    previous_end = 0
-    for match in _UNIT_AFTER_NUMBER.finditer(prepared):
-        window = prepared[previous_end:match.start()]
-        cues = list(_TIMEPOINT_CUE.finditer(window))
-        if cues:
-            window = window[cues[-1].end():]
-        for number in [*_NUMBER.findall(window), match.group(1)]:
-            days.append(_days(float(number), match.group(2)))
-        previous_end = match.end()
-    return list(dict.fromkeys(days))
+    for _, value in sorted(found):
+        # "24 weeks (6 months)": a parenthetical restatement is one timepoint.
+        if days and abs(value - days[-1]) <= 0.10 * days[-1]:
+            continue
+        days.append(value)
+    return days
 
 
 def _make_outcome(
@@ -223,11 +441,13 @@ def _make_outcome(
 
 def canonicalize_registered(o: RegisteredOutcome) -> tuple[CanonicalOutcome, ...]:
     measure = o.measure.strip()
+    description = o.description.strip()
     # Description is a fallback only: the registered measure is what the trial
     # promised, and descriptions often restate statistical analysis plans.
-    source = measure or o.description.strip()
+    source = measure or description
     text = _canonical_text(source)
-    is_composite, components = _composite(text, f"{o.measure} {o.description}")
+    is_composite, components = _composite(measure=measure, description=description)
+    metric = _resolve_metric(measure, description)
     timepoints: list[int | None] = list(timepoint_days(o.time_frame)) or [None]
     return tuple(
         _make_outcome(
@@ -236,7 +456,7 @@ def canonicalize_registered(o: RegisteredOutcome) -> tuple[CanonicalOutcome, ...
             role=o.role,
             raw=source,
             text=text,
-            metric=metric_class(source),
+            metric=metric,
             timepoint=timepoint,
             is_composite=is_composite,
             components=components,
@@ -248,7 +468,12 @@ def canonicalize_registered(o: RegisteredOutcome) -> tuple[CanonicalOutcome, ...
 def canonicalize_reported(o: AlignedOutcome, index: int) -> CanonicalOutcome:
     measure = o.outcome.measure.strip()
     text = _canonical_text(measure)
-    is_composite, components = _composite(text, measure)
+    is_composite, components = _composite(
+        measure=measure,
+        description="",
+        quote=o.outcome.quote,
+        use_quote=_is_generic_composite(measure),
+    )
     days = timepoint_days(o.outcome.timepoint_raw or "")
     return _make_outcome(
         source_id=f"R{index}",
@@ -256,9 +481,9 @@ def canonicalize_reported(o: AlignedOutcome, index: int) -> CanonicalOutcome:
         role=o.outcome.reported_role,
         raw=measure,
         text=text,
-        metric=metric_class(o.outcome.metric or measure),
-        # Reported outcomes are not split; keep the first mentioned timepoint.
-        timepoint=days[0] if days else None,
+        metric=_resolve_metric(o.outcome.metric, measure),
+        # A reported outcome is measured at the latest stated timepoint.
+        timepoint=max(days) if days else None,
         is_composite=is_composite,
         components=components,
     )
@@ -266,36 +491,40 @@ def canonicalize_reported(o: AlignedOutcome, index: int) -> CanonicalOutcome:
 
 @lru_cache(maxsize=None)
 def _term_pattern(term: str) -> re.Pattern[str]:
-    raw_words = term.split()
-    words = [re.escape(word) for word in raw_words]
-    words[-1] += "" if raw_words[-1].endswith("s") else "s?"
-    body = r"\s+".join(words)
-    return re.compile(r"(?<![a-z0-9])" + body + r"(?![a-z0-9])")
+    words = term.split()
+    body = [re.escape(word) for word in words]
+    body[-1] += "" if words[-1].endswith("s") else "s?"
+    return re.compile(r"(?<![a-z0-9])" + r"\s+".join(body) + r"(?![a-z0-9])")
 
 
-def _has(text: str, terms: tuple[str, ...] | list[str]) -> bool:
-    return any(_term_pattern(term).search(text) for term in terms)
+def _spans(text: str, terms: tuple[str, ...] | list[str]) -> list[tuple[int, int]]:
+    return [match.span() for term in terms for match in _term_pattern(term).finditer(text)]
 
 
-def _strip_terms(text: str, terms: tuple[str, ...] | list[str]) -> str:
-    for term in terms:
-        text = _term_pattern(term).sub(" ", text)
-    return text
+def _exclusive(text: str, own: list[str], other: list[str]) -> bool:
+    """True when every `other` hit sits inside an `own` hit.
 
-
-def _veto(a_text: str, b_text: str, terms_a: list[str], terms_b: list[str]) -> bool:
-    if not _has(a_text, terms_a):
+    "serious adverse events" is serious-AE-only even though "adverse event" is a
+    substring of it; "systolic and diastolic" carries two independent concepts.
+    """
+    own_spans = _spans(text, own)
+    if not own_spans:
         return False
-    # Stripping A terms keeps "serious adverse event" from also counting as the
-    # plain "adverse event" on the other side of the contrast.
-    return _has(_strip_terms(b_text, terms_a), terms_b)
+    for start, end in _spans(text, other):
+        if not any(own_start <= start and end <= own_end for own_start, own_end in own_spans):
+            return False
+    return True
 
 
 def conflict(a: CanonicalOutcome, b: CanonicalOutcome) -> str | None:
     """Return the name of the first veto rule that fires, else None."""
     for rule in _load("conflicts.json")["rules"]:
         terms_a, terms_b = rule["a"], rule["b"]
-        if _veto(a.text, b.text, terms_a, terms_b) or _veto(b.text, a.text, terms_a, terms_b):
+        if (
+            _exclusive(a.text, terms_a, terms_b) and _exclusive(b.text, terms_b, terms_a)
+        ) or (
+            _exclusive(a.text, terms_b, terms_a) and _exclusive(b.text, terms_a, terms_b)
+        ):
             return rule["name"]
     return None
 
