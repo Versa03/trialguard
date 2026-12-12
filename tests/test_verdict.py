@@ -212,8 +212,8 @@ def test_extra_registered_timepoint_is_absorbed_but_a_different_outcome_is_new()
 
 def test_split_timepoints_cannot_steal_another_outcomes_match():
     items = [reg("P1", "hba1c change", days=d, metric=C) for d in (91, 183, 365)]
-    registered = items + [reg("S1", "hba1c level", role="secondary", days=730, metric=C)]
-    reported = [rep(0, "hba1c change", role="primary", days=365, metric=C), rep(1, "hba1c level", role="secondary", days=183, metric=C)]
+    registered = items + [reg("S1", "hba1c change", role="secondary", days=730, metric=C)]
+    reported = [rep(0, "hba1c change", role="primary", days=365, metric=C), rep(1, "hba1c change", role="secondary", days=183, metric=C)]
     decisions = run(registered, reported)
     assert [(d.registered_id, d.reported_index, d.category) for d in decisions] == [
         ("P1", 0, Category.MATCHED_EXACT), ("S1", 1, Category.TIMEPOINT_CHANGED),

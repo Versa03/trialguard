@@ -17,7 +17,10 @@ CATEGORIES: tuple[str, ...] = (
     "NEW_SECONDARY",
 )
 
-OUTCOME_CATEGORIES: tuple[str, ...] = CATEGORIES
+# A gold row labels one registered outcome, so it can only ever hold one of these.
+REGISTERED_CATEGORIES: tuple[str, ...] = CATEGORIES[:7]
+
+OUTCOME_CATEGORIES: tuple[str, ...] = REGISTERED_CATEGORIES
 
 
 @dataclass(frozen=True)
@@ -54,20 +57,32 @@ def outcome_metrics(
     `gold` and `pred` are keyed by a unique registered-outcome key (the runner uses
     ``<nct_id>:<registered_id>``). A gold key with no prediction counts as a recall miss.
     Categories absent from both gold and predictions are excluded from the macro average.
+    Unknown categories raise rather than silently shrinking the label set.
     """
+    if not gold:
+        raise ValueError("outcome_metrics requires at least one gold outcome")
     support = dict.fromkeys(categories, 0)
     predicted = dict.fromkeys(categories, 0)
     true_positive = dict.fromkeys(categories, 0)
 
     for key, gold_category in gold.items():
         if gold_category not in support:
-            continue
+            raise ValueError(
+                f"gold outcome {key!r} has unknown category {gold_category!r}; "
+                f"expected one of {list(categories)}"
+            )
         support[gold_category] += 1
         pred_category = pred.get(key)
-        if pred_category in predicted:
-            predicted[pred_category] += 1
-            if pred_category == gold_category:
-                true_positive[gold_category] += 1
+        if pred_category is None:
+            continue
+        if pred_category not in predicted:
+            raise ValueError(
+                f"predicted outcome {key!r} has unknown category {pred_category!r}; "
+                f"expected one of {list(categories)}"
+            )
+        predicted[pred_category] += 1
+        if pred_category == gold_category:
+            true_positive[gold_category] += 1
 
     per_category: dict[str, CategoryScore] = {}
     for category in categories:
@@ -83,11 +98,7 @@ def outcome_metrics(
             predicted=predicted[category],
         )
 
-    macro_f1 = (
-        sum(score.f1 for score in per_category.values()) / len(per_category)
-        if per_category
-        else 0.0
-    )
+    macro_f1 = sum(score.f1 for score in per_category.values()) / len(per_category)
     return OutcomeReport(per_category=per_category, macro_f1=macro_f1, n=len(gold))
 
 
@@ -104,15 +115,22 @@ def count_mae(
     pred_by_trial: Mapping[str, Mapping[str, int]],
     categories: Sequence[str] = CATEGORIES,
 ) -> float:
-    """Mean absolute count error per trial and category (missing counts are zero)."""
+    """Mean absolute count error per trial and category (missing counts are zero).
+
+    An empty trial set or an empty category list is refused: ``0.0`` would read as a
+    perfect score when nothing was measured.
+    """
     if not gold_by_trial:
-        return 0.0
+        raise ValueError("count_mae requires at least one trial")
+    category_list = tuple(categories)
+    if not category_list:
+        raise ValueError("count_mae requires at least one category")
     total = 0
     for trial, gold_counts in gold_by_trial.items():
         pred_counts = pred_by_trial.get(trial, {})
-        for category in categories:
+        for category in category_list:
             total += abs(pred_counts.get(category, 0) - gold_counts.get(category, 0))
-    return total / (len(gold_by_trial) * len(categories))
+    return total / (len(gold_by_trial) * len(category_list))
 
 
 def confusion(
@@ -134,47 +152,56 @@ def confusion(
     return tn, fp, fn, tp
 
 
-def balanced_accuracy(gold: Mapping[str, bool], pred: Mapping[str, bool]) -> float:
-    tn, fp, fn, tp = confusion(gold, pred)
-    sensitivity = _ratio(tp, tp + fn)
-    specificity = _ratio(tn, tn + fp)
-    return (sensitivity + specificity) / 2 if (tp + fn) and (tn + fp) else 0.0
+def balanced_accuracy(gold: Mapping[str, bool], pred: Mapping[str, bool]) -> float | None:
+    """Mean of sensitivity and specificity; ``None`` when gold holds a single class.
 
-
-def mcc(gold: Mapping[str, bool], pred: Mapping[str, bool]) -> float:
-    """Matthews correlation coefficient; 0.0 whenever the denominator vanishes.
-
-    An always-positive predictor has tn == fn == 0, so the numerator is 0 and MCC is 0
-    even when raw accuracy is high (the base-rate trap the benchmark must expose).
+    A single-class gold set (the common COMPare case at 87 % base rate) has no
+    specificity to measure, so ``0.0`` would falsely make a perfect predictor look worst.
     """
     tn, fp, fn, tp = confusion(gold, pred)
+    if (tp + fn) == 0 or (tn + fp) == 0:
+        return None
+    return ((tp / (tp + fn)) + (tn / (tn + fp))) / 2
+
+
+def mcc(gold: Mapping[str, bool], pred: Mapping[str, bool]) -> float | None:
+    """Matthews correlation coefficient; ``None`` when gold holds a single class.
+
+    A constant predictor on a two-class gold set has a vanishing MCC denominator and
+    scores ``0.0`` (the base-rate trap the benchmark must expose).
+    """
+    tn, fp, fn, tp = confusion(gold, pred)
+    if (tp + fn) == 0 or (tn + fp) == 0:
+        return None
     denominator = ((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn)) ** 0.5
     return _ratio(tp * tn - fp * fn, denominator)
 
 
-def stability(runs: Sequence[Mapping[str, str]]) -> float:
-    """Fraction of outcome keys with an identical category across every run."""
+def _fraction_stable(runs: Sequence[Mapping[str, object]]) -> float:
     if not runs:
-        return 0.0
-    if len(runs) == 1:
-        return 1.0
+        raise ValueError("stability requires at least one run")
     keys = set().union(*runs)
     if not keys:
-        return 0.0
+        raise ValueError("stability is undefined when every run is empty")
     stable = sum(1 for key in keys if len({run.get(key) for run in runs}) == 1)
     return stable / len(keys)
+
+
+def stability(runs: Sequence[Mapping[str, str]]) -> float:
+    """Fraction of decision keys with an identical value across every run."""
+    return _fraction_stable(runs)
+
+
+def trial_stability(runs: Sequence[Mapping[str, str]]) -> float:
+    """Fraction of trials whose discrepant verdict is identical across every run."""
+    return _fraction_stable(runs)
 
 
 def cost_metrics(usages: Iterable[object]) -> dict[str, float]:
     """Mean USD and token counts per paper from objects exposing `.usd`/`.*_tokens`."""
     rows = list(usages)
     if not rows:
-        return {
-            "mean_usd": 0.0,
-            "mean_input_tokens": 0.0,
-            "mean_output_tokens": 0.0,
-            "mean_tokens": 0.0,
-        }
+        raise ValueError("cost_metrics requires at least one usage record")
     n = len(rows)
     input_tokens = sum(getattr(row, "input_tokens", 0) for row in rows)
     output_tokens = sum(getattr(row, "output_tokens", 0) for row in rows)
@@ -186,6 +213,7 @@ def cost_metrics(usages: Iterable[object]) -> dict[str, float]:
     }
 
 
-def alignment_rate(aligned: Iterable[bool]) -> float:
+def alignment_rate(aligned: Iterable[bool]) -> float | None:
+    """Fraction of reported outcomes whose quote aligned; ``None`` when there are none."""
     flags = list(aligned)
-    return sum(1 for flag in flags if flag) / len(flags) if flags else 0.0
+    return sum(1 for flag in flags if flag) / len(flags) if flags else None

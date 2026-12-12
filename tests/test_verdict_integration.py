@@ -136,3 +136,105 @@ def test_more_framing_patterns_do_not_create_matches(embedder, a, b):
 def test_rate_of_is_framing_but_heart_rate_is_a_measure():
     assert verdict.matching_text("rate of infection") == "infection"
     assert verdict.matching_text("heart rate of at least 100 bpm") == "heart rate of at least 100 bpm"
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("PASI 75 response", "PASI 90 response"),
+        ("Proportion of patients with HbA1c < 7.0%", "Proportion of patients with HbA1c < 6.5%"),
+        ("Proportion of participants with >= 5% weight loss", "Proportion of participants with >= 10% weight loss"),
+        ("ACR 20 response", "ACR 50 response"),
+        ("Grade 3 adverse events", "Grade 4 adverse events"),
+    ],
+)
+def test_thresholds_inside_a_measure_keep_it_distinct(embedder, a, b):
+    decisions = verdict.decide(registered(a), [reported(b, role="primary")], embedder)
+    assert [c for _, _, c in categories(decisions)] == [Category.MISSING_PRIMARY, Category.NEW_PRIMARY]
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "measure, other",
+    [
+        ("Proportion of participants with >= 5% weight loss", "Proportion of participants with >= 10% weight loss"),
+        ("Proportion of patients with HbA1c < 7.0%", "Proportion of patients with HbA1c < 6.5%"),
+    ],
+)
+def test_a_different_threshold_is_never_absorbed_as_a_sibling_timepoint(embedder, measure, other):
+    reg = registered(measure, time_frame="at 12 and 24 weeks")
+    reports = [reported(measure, 0, role="primary", timepoint="12 weeks"), reported(other, 1, role="primary", timepoint="24 weeks")]
+    decisions = verdict.decide(reg, reports, embedder)
+    assert all(d.absorbed == () for d in decisions)
+    assert verdict.is_discrepant(decisions)
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("Number of Participants From Randomisation to First Occurrence of Non-fatal Myocardial Infarction",
+         "Number of Participants From Randomisation to First Occurrence of Non-fatal Stroke"),
+        ("Number of Participants From Randomisation to First Occurrence of Coronary Revascularisation",
+         "Number of Participants From Randomisation to First Occurrence of Unstable Angina Requiring Hospitalisation"),
+        ("Change from baseline to 12 weeks in systolic blood pressure", "Change from baseline to 12 weeks in blood glucose"),
+        ("Change in body weight at 24 weeks", "Change in HbA1c at 24 weeks"),
+    ],
+)
+def test_live_ctgov_framing_and_timepoint_phrases_do_not_create_matches(embedder, a, b):
+    assert not matches(embedder, a, b)
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("change from baseline to 12 weeks in systolic blood pressure", "systolic blood pressure"),
+        ("pasi 75 response at week 16", "pasi 75 response"),
+        ("hba1c < 6.5% at 12-month follow-up", "hba1c < 6.5%"),
+        ("pain over 24 weeks", "pain"),
+        ("adverse events during weeks 4 and 12", "adverse events"),
+        ("2 hour postprandial glucose", "postprandial glucose"),
+        ("pain 6 hours post-dose", "pain"),
+    ],
+)
+def test_matching_text_strips_timepoints_but_keeps_measure_numbers(text, expected):
+    assert verdict.matching_text(text) == expected
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("HbA1c", "Proportion of patients with HbA1c < 7%"),
+        ("Percentage of Participants Achieving HbA1c < 7.0%", "Proportion of patients with HbA1c < 7%"),
+        ("ACR 20 response rate (95% CI)", "ACR 20 response"),
+        ("SF-36 v2 physical component score", "SF-36 physical component score"),
+        ("Change from baseline in PHQ-9 total score (0-27)", "Change in PHQ-9 total score"),
+        ("Mean change in FEV1 in patients with type 2 diabetes", "Mean change in FEV1"),
+        ("FEV1 with tiotropium 18 mcg", "FEV1"),
+        ("HbA1c < 7.0% on 10 mg", "HbA1c < 7.0%"),
+        ("FEV1 in adults aged 18-65 years", "FEV1"),
+        ("HbA1c < 7.0%", "HbA1c < 7.0% (53 mmol/mol)"),
+        ("Change From Baseline in DAS28 at Months 3, 6", "Change from baseline in DAS28 at 6 months"),
+        ("Proportion of patients with weight loss over 24 weeks", "Proportion of patients with weight loss"),
+        ("SF-36 physical component score", "SF-36 physical component score at 12 weeks"),
+        ("Change in HbA1c at 26 weeks", "HbA1c change from baseline to week 26"),
+    ],
+)
+def test_one_sided_or_equal_numbers_do_not_veto(embedder, a, b):
+    trace = verdict.score_matrix(registered(a), [reported(b)], embedder)[0][0]
+    assert trace.vetoed_by is None
+
+
+@needs_model
+def test_decimal_cutoffs_are_compared_whole(embedder):
+    trace = verdict.score_matrix(
+        registered("Proportion of patients achieving HbA1c < 6.5%"), [reported("Proportion of patients achieving HbA1c < 5.6%")], embedder
+    )[0][0]
+    assert trace.vetoed_by == "different_threshold"
+
+
+def test_visit_numbers_are_timepoints():
+    assert verdict.matching_text("change in hba1c at visit 4 week 24") == "hba1c"
+    assert verdict.matching_text("change from baseline in das28 at months 3 6") == "das28"

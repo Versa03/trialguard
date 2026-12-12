@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -39,8 +40,13 @@ OUTCOMES_HEADER = [
     "notes",
 ]
 
-SPLITS = ("dev", "holdout")
 SOURCES = ("compare", "oa_fallback")
+
+
+@dataclass
+class PrefillReport:
+    added: list[str] = field(default_factory=list)
+    failed: list[tuple[str, str]] = field(default_factory=list)
 
 
 def _text(value: Any) -> str:
@@ -126,56 +132,58 @@ def fetch_study(client: httpx.Client, nct_id: str) -> dict[str, Any]:
 
 
 def fetch_europepmc(client: httpx.Client, pmid: str) -> dict[str, str]:
+    """Exact MED-record lookup; never accept a fuzzy hit for a different PMID."""
     response = client.get(
         EUROPEPMC_SEARCH_URL,
-        params={"query": pmid, "format": "json", "resultType": "core"},
+        params={"query": f"EXT_ID:{pmid} AND SRC:MED", "format": "json", "resultType": "core"},
         headers={"User-Agent": UA},
         timeout=30.0,
     )
     response.raise_for_status()
-    return parse_europepmc(response.json())
+    parsed = parse_europepmc(response.json())
+    if parsed["pmid"] != pmid:
+        raise LookupError(f"Europe PMC returned pmid {parsed['pmid']!r} for {pmid!r}")
+    return parsed
 
 
-def _existing_ids(path: Path, column: str = "nct_id") -> set[str]:
+def _read_rows(path: Path) -> list[dict[str, str]]:
     if not path.exists() or path.stat().st_size == 0:
-        return set()
+        return []
     with path.open(newline="", encoding="utf-8-sig") as handle:
-        return {row[column] for row in csv.DictReader(handle) if row.get(column)}
+        return list(csv.DictReader(handle))
 
 
-def _append_rows(path: Path, header: list[str], rows: list[dict[str, str]]) -> None:
-    if not rows:
-        return
+def _write_rows(path: Path, header: list[str], rows: list[dict[str, str]]) -> Path:
+    """Write a temp file and return it; the caller replaces both CSVs together."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_header = not path.exists() or path.stat().st_size == 0
-    with path.open("a", newline="", encoding="utf-8") as handle:
+    temp = path.with_name(path.name + ".tmp")
+    with temp.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=header, lineterminator="\n")
-        if write_header:
-            writer.writeheader()
+        writer.writeheader()
         writer.writerows(rows)
+    return temp
 
 
 def prefill(
     nct_ids: list[str],
     *,
-    split: str,
     source: str,
     bench_dir: Path,
     client: httpx.Client,
     fetch_study_fn=fetch_study,
     fetch_europepmc_fn=fetch_europepmc,
-) -> list[str]:
-    """Append blank-label rows for trials not already in either CSV; return what was added."""
-    if split not in SPLITS:
-        raise ValueError(f"split must be one of {SPLITS}")
+) -> PrefillReport:
+    """Append blank-label rows for trials not already present; never write partial rows."""
     if source not in SOURCES:
         raise ValueError(f"source must be one of {SOURCES}")
 
     trials_path = bench_dir / "gold_trials.csv"
     outcomes_path = bench_dir / "gold_outcomes.csv"
-    seen = _existing_ids(trials_path) | _existing_ids(outcomes_path)
+    trial_rows = _read_rows(trials_path)
+    outcome_rows = _read_rows(outcomes_path)
+    seen = {row["nct_id"] for row in trial_rows + outcome_rows if row.get("nct_id")}
 
-    added: list[str] = []
+    report = PrefillReport()
     for requested in nct_ids:
         nct_id = requested.strip().upper()
         if not nct_id or nct_id in seen:
@@ -183,46 +191,42 @@ def prefill(
             continue
         try:
             study = parse_ctgov_study(fetch_study_fn(client, nct_id))
-        except Exception as exc:  # keep going; a single bad id should not abort the batch
+        except Exception as exc:
+            report.failed.append((nct_id, f"CT.gov fetch failed: {exc}"))
             print(f"skip {nct_id}: CT.gov fetch failed: {exc}", file=sys.stderr)
             continue
 
-        notes: list[str] = []
-        resolved_pmid = study["pmid"]
-        europe = {
-            "pmid": "",
-            "pmcid": "",
-            "doi": "",
-            "journal": "",
-            "pub_date": "",
-            "open_access": "0",
-        }
-        if resolved_pmid:
-            try:
-                europe = fetch_europepmc_fn(client, resolved_pmid)
-                if not europe.get("pmid"):
-                    notes.append("Europe PMC: no match")
-            except Exception as exc:
-                notes.append(f"Europe PMC fetch failed: {exc}")
-        else:
-            notes.append("no PMID in CT.gov references")
+        if not study["pmid"]:
+            report.failed.append((nct_id, "no PMID in CT.gov references"))
+            print(f"skip {nct_id}: no PMID in CT.gov references", file=sys.stderr)
+            continue
+        try:
+            europe = fetch_europepmc_fn(client, study["pmid"])
+        except Exception as exc:
+            report.failed.append((nct_id, f"Europe PMC fetch failed: {exc}"))
+            print(f"skip {nct_id}: Europe PMC fetch failed: {exc}", file=sys.stderr)
+            continue
+        if not europe.get("pmid"):
+            report.failed.append((nct_id, "Europe PMC: no match"))
+            print(f"skip {nct_id}: Europe PMC: no match", file=sys.stderr)
+            continue
 
-        trial_row = {
+        new_trial = {
             "nct_id": nct_id,
-            "pmid": europe.get("pmid") or resolved_pmid,
+            "pmid": europe["pmid"],
             "pmcid": europe["pmcid"],
             "doi": europe["doi"],
             "journal": europe["journal"],
             "pub_date": europe["pub_date"],
-            "split": split,
+            "split": "",
             "open_access": europe["open_access"],
             "source": source,
             "gold_new_primary": "",
             "gold_new_secondary": "",
             "gold_discrepant": "",
-            "notes": "; ".join(notes),
+            "notes": "",
         }
-        outcome_rows = [
+        new_outcomes = [
             {
                 "nct_id": nct_id,
                 "registered_id": outcome["registered_id"],
@@ -230,23 +234,26 @@ def prefill(
                 "registered_measure": outcome["measure"],
                 "registered_time_frame": outcome["time_frame"],
                 "gold_category": "",
-                "notes": "",
+                "notes": outcome["description"],
             }
             for outcome in study["outcomes"]
         ]
 
-        _append_rows(trials_path, TRIALS_HEADER, [trial_row])
-        _append_rows(outcomes_path, OUTCOMES_HEADER, outcome_rows)
+        trial_temp = _write_rows(trials_path, TRIALS_HEADER, trial_rows + [new_trial])
+        outcome_temp = _write_rows(outcomes_path, OUTCOMES_HEADER, outcome_rows + new_outcomes)
+        trial_temp.replace(trials_path)
+        outcome_temp.replace(outcomes_path)
+        trial_rows.append(new_trial)
+        outcome_rows.extend(new_outcomes)
         seen.add(nct_id)
-        added.append(nct_id)
-        print(f"added {nct_id}: {len(outcome_rows)} registered outcomes")
-    return added
+        report.added.append(nct_id)
+        print(f"added {nct_id}: {len(new_outcomes)} registered outcomes")
+    return report
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("nct_ids", nargs="+", metavar="NCT")
-    parser.add_argument("--split", choices=SPLITS, default="dev")
     parser.add_argument("--source", choices=SOURCES, default="compare")
     parser.add_argument("--bench-dir", type=Path, default=Path(__file__).resolve().parent)
     return parser
@@ -257,14 +264,18 @@ def main(argv: list[str] | None = None) -> int:
     bench_dir: Path = args.bench_dir
     bench_dir.mkdir(parents=True, exist_ok=True)
     with httpx.Client() as client:
-        added = prefill(
+        report = prefill(
             args.nct_ids,
-            split=args.split,
             source=args.source,
             bench_dir=bench_dir,
             client=client,
         )
-    print(f"{len(added)} trial(s) added")
+    print(f"{len(report.added)} trial(s) added")
+    if report.failed:
+        print(f"{len(report.failed)} trial(s) failed:", file=sys.stderr)
+        for nct_id, reason in report.failed:
+            print(f"  {nct_id}: {reason}", file=sys.stderr)
+        return 1
     return 0
 
 
