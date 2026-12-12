@@ -51,12 +51,6 @@ _BASELINE_ATOM = (
 BASELINE_ONLY = re.compile(
     rf"(?:(?:at|on|the|during|before|prior to) )*{_BASELINE_ATOM}(?:(?: and | or | )(?:(?:at|on|the) )*{_BASELINE_ATOM})*"
 )
-# The boilerplate CT.gov entry that gives every outcome of a trial the same duration: it names no timepoint.
-STUDY_DURATION = re.compile(
-    r"(?:(?:through|until|throughout|during|over)(?: the)? (?:study|trial)(?: completion| duration| period| course)?)"
-    r"(?: (?:an? )?(?:average|mean|median) of \d+ (?:day|week|month|year)s?)?"
-    r"|(?:an? )?(?:average|mean|median) of \d+ (?:day|week|month|year)s?"
-)
 # Words that make a measure an endpoint, whatever its time frame says. Checked on the full text, brackets included.
 EFFECT_WORDS = frozenset(
     {"change", "difference", "reduction", "reduce", "reduced", "decrease", "decreased", "increase", "increased",
@@ -80,6 +74,7 @@ NOT_BASELINE = re.compile(
     r"\b(?:changes?|differences?|regression|models?|adjusted|odds|hazard|ratios?|correlations?|associations?|adverse|"
     r"safety|events?|outcomes?|effects?|results?|improvements?|responses?|follow ?up|post|after|weeks?|months?|"
     r"endpoints?|end of)\b"
+    r"|\b(?:day|year)s? \d+|\b\d+ (?:day|year)s?\b"
 )
 SECTION_TITLE = re.compile(
     r"\b(?:baseline (?:characteristics|data|demographics)|(?:demographic|participant|patient|subject) characteristics|"
@@ -114,19 +109,13 @@ def _baseline_only(time_frame: str) -> bool:
     return bool(BASELINE_ONLY.fullmatch(_normal(time_frame)))
 
 
-def _no_timepoint(time_frame: str) -> bool:
-    """Empty, or only the trial-wide duration boilerplate: nothing says when the variable was measured."""
-    text = _normal(time_frame)
-    return not text or bool(STUDY_DURATION.fullmatch(text))
-
-
 def is_baseline_descriptor(outcome: RegisteredOutcome) -> bool:
     """A secondary outcome that names a participant characteristic or is measured only at baseline.
 
     Primary outcomes are never treated this way: a missing primary stays major. Any change/effect word anywhere in the
     measure, brackets included, keeps it a real endpoint. A time frame excuses a measure only when it is baseline-only
     from start to end. Characteristics that cannot change (age, sex, height) need no time frame; weight and BMI can,
-    so they additionally need a time frame that names no timepoint at all.
+    so they need a baseline-only time frame.
     """
     if outcome.role != "secondary":
         return False
@@ -139,7 +128,7 @@ def is_baseline_descriptor(outcome: RegisteredOutcome) -> bool:
         return True
     if not core <= DESCRIPTOR_TERMS:
         return False
-    return core <= FIXED_TERMS or _no_timepoint(outcome.time_frame)
+    return core <= FIXED_TERMS
 
 
 def _rows(table: str) -> list[list[str]]:
@@ -177,7 +166,7 @@ def _is_descriptive_table(table: str) -> bool:
 
 
 def _in_table(core: frozenset[str], table: str) -> bool:
-    return core in _row_labels(_rows(table))
+    return core in _row_labels(_rows(table)[1:])
 
 
 def _in_section(core: frozenset[str], paper: Paper) -> bool:

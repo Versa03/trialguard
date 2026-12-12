@@ -37,7 +37,7 @@ RESULTS_TABLE = "Table 4 Time in the test by group\n\n| Group | Time |\n| Age | 
         ("Age", TIME_FRAME),
         ("Sex", ""),
         ("Height.", TIME_FRAME),
-        ("Weight.", TIME_FRAME),
+        ("Weight.", "Baseline"),
         ("Body mass index", "baseline"),
         ("Gender", "at enrollment"),
         ("Serum ferritin", "Baseline"),
@@ -70,6 +70,10 @@ def test_descriptors_are_recognised(measure, time_frame):
         ("HbA1c", "Baseline to endpoint"),
         ("HbA1c", "Baseline and termination"),
         ("Weight", "From baseline through study completion"),
+        # Weight and BMI change during a trial: the trial-wide duration boilerplate does not make them baseline-only.
+        ("Weight.", TIME_FRAME),
+        ("Body mass index", TIME_FRAME),
+        ("Weight", ""),
         ("HbA1c", "Baseline until discharge"),
         ("HbA1c", "Baseline and follow-up"),
         ("Hemoglobin", "Baseline over 6 months"),
@@ -94,12 +98,34 @@ def test_a_primary_outcome_is_never_a_descriptor():
 
 
 def test_descriptor_is_reported_when_it_is_a_row_of_a_baseline_table():
-    outcomes = [sec("Age", TIME_FRAME, sid="S1"), sec("Weight.", TIME_FRAME, sid="S2"), sec("Height (cm)", sid="S3")]
+    outcomes = [sec("Age", TIME_FRAME, sid="S1"), sec("Weight.", "Baseline", sid="S2"), sec("Height (cm)", sid="S3")]
     assert descriptors.reported_as_baseline(outcomes, paper(BASELINE_TABLE)) == {"S1", "S2", "S3"}
 
 
+def test_weight_under_the_study_duration_boilerplate_stays_missing_despite_a_baseline_row():
+    assert descriptors.reported_as_baseline([sec("Weight.", TIME_FRAME)], paper(BASELINE_TABLE)) == set()
+
+
+@pytest.mark.parametrize(
+    "caption, header",
+    [
+        ("Table 2 Characteristics of participants at 1 year", "| Variable | Mean (SD) |"),
+        ("Table 1 Baseline characteristics", "| Variable | Baseline | Day 28 |"),
+        ("Table 1 Baseline characteristics", "| Variable | Baseline | Year 1 |"),
+    ],
+)
+def test_a_table_with_a_later_day_or_year_is_not_baseline_evidence(caption, header):
+    table = f"{caption}\n\n{header}\n| Age (years) | 31.4 |"
+    assert descriptors.reported_as_baseline([sec("Age")], paper(table)) == set()
+
+
+def test_the_header_row_is_not_a_row_label():
+    table = "Table 1 Baseline characteristics\n\n| Age | Group A | Group B |\n| Sex, female | 12 | 11 |"
+    assert descriptors.reported_as_baseline([sec("Age")], paper(table)) == set()
+
+
 def test_a_descriptive_caption_without_the_word_baseline_counts_when_its_rows_are_characteristics():
-    outcomes = [sec("Age", sid="S1"), sec("Weight", TIME_FRAME, sid="S2")]
+    outcomes = [sec("Age", sid="S1"), sec("Weight", "Baseline", sid="S2")]
     assert descriptors.reported_as_baseline(outcomes, paper(DESCRIPTIVE_TABLE)) == {"S1", "S2"}
 
 
