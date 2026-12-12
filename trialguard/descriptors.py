@@ -37,11 +37,14 @@ ALIASES = {
 }
 # Words around a variable that do not change which variable it is.
 FILLER = frozenset(
-    {"baseline", "mean", "median", "sd", "iqr", "range", "n", "no", "number", "year", "yr", "y", "kg", "g", "cm", "m",
-     "m2", "kgm", "lb", "lbs", "pound", "kilogram", "centimeter", "centimetre", "meter", "metre", "percent", "min",
-     "max", "participant", "patient", "subject", "athlete", "value", "data", "male", "female", "men", "women", "total",
-     "characteristic", "unit", "collected", "measured", "in", "of", "at", "the"}
+    {"baseline", "mean", "median", "sd", "iqr", "range", "n", "no", "number", "year", "yr", "yrs", "y", "hour",
+     "hrs", "minute", "mins", "kg", "g", "cm", "m", "m2", "kgm", "lb", "lbs", "pound", "kilogram", "centimeter",
+     "centimetre", "meter", "metre", "percent", "min", "max", "minmax", "participant", "patient", "subject", "athlete",
+     "value", "data", "male", "female", "men", "women", "total", "characteristic", "unit", "collected", "measured",
+     "in", "of", "at", "the"}
 )
+TIME_UNITS = frozenset({"hour", "hrs", "minute", "min", "mins", "year", "yr", "yrs"})
+TIME_NOUNS = frozenset({"time", "duration"})
 # The whole time frame must be baseline-only: an allow-list, because CT.gov time frames are free text and every
 # span or later timepoint ("through", "to", "and week 12", "study completion", "follow-up") means a real endpoint.
 _BASELINE_ATOM = (
@@ -50,6 +53,13 @@ _BASELINE_ATOM = (
 )
 BASELINE_ONLY = re.compile(
     rf"(?:(?:at|on|the|during|before|prior to) )*{_BASELINE_ATOM}(?:(?: and | or | )(?:(?:at|on|the) )*{_BASELINE_ATOM})*"
+)
+# Study-duration boilerplate shared verbatim across all outcomes in a trial carries no per-outcome timing signal.
+STUDY_BOILERPLATE = re.compile(
+    r"(?:(?:from (?:baseline|randomi[sz]ation|enrol?lment|study start) )?"
+    r"(?:through|until|up to|over|during) (?:the )?(?:study completion|end of study|study period|study duration|trial)|"
+    r"study completion)"
+    r"(?: (?:(?:an? )?(?:average|mean|median) of|approximately|approx|up to) \d+ (?:days?|weeks?|months?|years?))?"
 )
 # Words that make a measure an endpoint, whatever its time frame says. Checked on the full text, brackets included.
 EFFECT_WORDS = frozenset(
@@ -86,11 +96,18 @@ SENTENCE_SPLIT = re.compile(r"(?<=[.;])\s+")
 
 def _plain(text: str) -> str:
     """Lowercase words only, aliases folded. Bracketed words are kept: "Weight (at week 12)" is not "Weight"."""
-    text = re.sub(r"[^a-z0-9]+", " ", text.lower())
+    text = re.sub(r"\bmin\s*[-/]\s*max\b", "minmax", text.lower())
+    text = re.sub(r"\b(\d+(?:\.\d+)?)\s*mts?\b", r"\1 m", text)
+    text = re.sub(r"[^a-z0-9]+", " ", text)
     text = f" {text.strip()} "
     for phrase, term in ALIASES.items():
         text = text.replace(f" {phrase} ", f" {term} ")
     return text.strip()
+
+
+def _time_units(words: frozenset[str]) -> frozenset[str]:
+    units = words & TIME_UNITS
+    return units - {"min"} if "max" in words else units
 
 
 def _words(text: str) -> frozenset[str]:
@@ -101,12 +118,33 @@ def _core(text: str) -> frozenset[str]:
     return _words(text) - FILLER
 
 
+def _label_core(text: str) -> frozenset[str]:
+    core = _core(text)
+    if core:
+        return core
+    words = _words(text)
+    if words & {"male", "men"} and words & {"female", "women"}:
+        return frozenset({"sex"})
+    return core
+
+
 def _normal(time_frame: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", time_frame.lower()).strip()
 
 
 def _baseline_only(time_frame: str) -> bool:
     return bool(BASELINE_ONLY.fullmatch(_normal(time_frame)))
+
+
+def _uninformative_time_frames(outcomes: list[RegisteredOutcome]) -> bool:
+    """True when a trial gives all >=2 registered outcomes the same study-duration boilerplate."""
+    if len(outcomes) < 2:
+        return False
+    norms = {_normal(o.time_frame) for o in outcomes}
+    if len(norms) != 1:
+        return False
+    tf = next(iter(norms))
+    return bool(STUDY_BOILERPLATE.fullmatch(tf))
 
 
 def is_baseline_descriptor(outcome: RegisteredOutcome) -> bool:
@@ -149,7 +187,7 @@ def _caption(table: str) -> str:
 
 
 def _row_labels(rows: list[list[str]]) -> list[frozenset[str]]:
-    return [_core(row[0]) for row in rows if row and row[0]]
+    return [_label_core(row[0]) for row in rows if row and row[0]]
 
 
 def _is_descriptive_table(table: str) -> bool:
@@ -165,8 +203,34 @@ def _is_descriptive_table(table: str) -> bool:
     return len(terms) >= DESCRIPTIVE_MIN_ROWS
 
 
-def _in_table(core: frozenset[str], table: str) -> bool:
-    return core in _row_labels(_rows(table)[1:])
+def _matches_row(reg_measure: str, row_label: str) -> bool:
+    reg_core = _core(reg_measure)
+    row_core = _label_core(row_label)
+    if not reg_core or not row_core:
+        return False
+    if reg_core == row_core:
+        return True
+    reg_words = _words(reg_measure)
+    row_words = _words(row_label)
+    if _time_units(row_words) and (reg_core - TIME_NOUNS) == row_core:
+        return True
+    if _time_units(reg_words) and (row_core - TIME_NOUNS) == reg_core:
+        return True
+    return False
+
+
+def _in_table(outcome: RegisteredOutcome, table: str) -> bool:
+    rows = _rows(table)
+    return any(row and row[0] and _matches_row(outcome.measure, row[0]) for row in rows[1:])
+
+
+def _sentence_matches(core: frozenset[str], sentence: str) -> bool:
+    words = _words(sentence)
+    if not re.search(r"\d", sentence) or words & EFFECT_WORDS:
+        return False
+    if core <= words:
+        return True
+    return core == frozenset({"sex"}) and bool(words & {"male", "man", "men"}) and bool(words & {"female", "woman", "women"})
 
 
 def _in_section(core: frozenset[str], paper: Paper) -> bool:
@@ -175,11 +239,8 @@ def _in_section(core: frozenset[str], paper: Paper) -> bool:
         if section.name == "table":
             continue
         title, _, body = section.text.partition("\n\n")
-        if len(title) > 80 or not SECTION_TITLE.search(_plain(title)):
-            continue
-        for sentence in SENTENCE_SPLIT.split(body):
-            words = _words(sentence)
-            if core <= words and re.search(r"\d", sentence) and not words & EFFECT_WORDS:
+        if len(title) <= 80 and SECTION_TITLE.search(_plain(title)):
+            if any(_sentence_matches(core, s) for s in SENTENCE_SPLIT.split(body)):
                 return True
     return False
 
@@ -191,12 +252,19 @@ def reported_as_baseline(outcomes: Iterable[RegisteredOutcome], paper: Paper) ->
     """
     if paper.abstract_only:
         return frozenset()
+    outcomes_list = list(outcomes)
+    uninformative_tfs = _uninformative_time_frames(outcomes_list)
     tables = [t for t in paper.tables if _is_descriptive_table(t)]
     found = set()
-    for outcome in outcomes:
-        if not is_baseline_descriptor(outcome):
+    for outcome in outcomes_list:
+        if outcome.role != "secondary" or (_words(outcome.measure) & EFFECT_WORDS):
             continue
         core = _core(outcome.measure)
-        if any(_in_table(core, t) for t in tables) or _in_section(core, paper):
+        if not core:
+            continue
+        known = is_baseline_descriptor(outcome)
+        if not (known or uninformative_tfs):
+            continue
+        if any(_in_table(outcome, t) for t in tables) or (known and _in_section(core, paper)):
             found.add(outcome.id)
     return frozenset(found)
