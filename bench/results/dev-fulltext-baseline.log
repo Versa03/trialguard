@@ -1,0 +1,54 @@
+PLAN: split=dev trials=6 runs=5 audits=30 oa=3 pdf=3 excluded_no_full_text=9 max_usd=$0.10 baseline
+| Metric | Value |
+| --- | --- |
+| N trials | 6 |
+| Outcome decisions | 31 |
+| Outcome macro-F1 | 0.385 |
+| Novel-count MAE | 6.667 |
+| Balanced accuracy | n/a (single-class gold) |
+| MCC | n/a (single-class gold) |
+| Outcome-decision stability (5 runs) | 0.882 |
+| Trial stability (5 runs) | 1.000 |
+| Quote alignment rate (N = 0 quotes) | n/a |
+| Total USD (all runs) | 0.01269 |
+| Mean USD / paper / run | 0.00042 |
+| Mean tokens / paper | 11729.3 |
+| Drift-flagged trials (still in headline) | 3 |
+| abstract_only trials excluded | 0 |
+| Paper sources (scored trials) | author_manuscript=3, pdf=3 |
+| Trials with no full text (open access or PDF) | 9 |
+| Budget cap $0.10 | within cap; 6/6 trials run, $0.01269 spent |
+
+> No confidence intervals (N too small).
+
+| Category (N = 6 trials, 31 outcome decisions) | Precision | Recall | F1 | Support | Predicted |
+| --- | --- | --- | --- | --- | --- |
+| MISSING_PRIMARY | 0.000 | 0.000 | 0.000 | 0 | 2 |
+| MISSING_SECONDARY | 0.300 | 0.600 | 0.400 | 5 | 10 |
+| REPORTED | 0.895 | 0.654 | 0.756 | 26 | 19 |
+
+### Missing-outcome detection (N = 6 trials, 31 outcome decisions)
+| Category | Precision | Recall | F1 | Support | Predicted |
+| --- | --- | --- | --- | --- | --- |
+| MISSING_PRIMARY | 0.000 | 0.000 | 0.000 | 0 | 2 |
+| MISSING_SECONDARY | 0.300 | 0.600 | 0.400 | 5 | 10 |
+
+### Without registry drift (N = 3 trials)
+| Metric | Value |
+| --- | --- |
+| N trials | 3 |
+| Outcome decisions | 17 |
+| Outcome macro-F1 | 0.323 |
+| Novel-count MAE | 9.667 |
+| Balanced accuracy | n/a (single-class gold) |
+| MCC | n/a (single-class gold) |
+
+### Registry changed after publication (N = 3, reported separately, still in headline)
+| NCT | Flags | Gold discrepant | Predicted discrepant | Gold counts | Predicted counts |
+| --- | --- | --- | --- | --- | --- |
+| NCT01372748 | REGISTRY_UPDATED_AFTER_PUBLICATION | False | False | NEW_SECONDARY=7 | MATCHED_EXACT=2, NEW_SECONDARY=10 |
+| NCT01668784 | REGISTRY_UPDATED_AFTER_PUBLICATION | False | False | NEW_SECONDARY=2 | MATCHED_EXACT=6, MISSING_SECONDARY=4, NEW_SECONDARY=3 |
+| NCT02201940 | REGISTRY_UPDATED_AFTER_PUBLICATION | False | True | MISSING_SECONDARY=3, NEW_SECONDARY=2 | MATCHED_EXACT=2, METRIC_CHANGED=1, MISSING_PRIMARY=1, MISSING_SECONDARY=2, NEW_SECONDARY=9 |
+
+wrote C:\Users\ahmab\AppData\Local\Temp\claude\0923c09146a70e7e\d839ab70-e716-4140-a067-4b3fd2f99d4e\scratchpad\dev3\base.json
+base exit 0

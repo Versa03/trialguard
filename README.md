@@ -141,6 +141,8 @@ Or, for Claude Code's `.mcp.json` (other clients that support streamable HTTP ta
 
 The gold set in [`bench/`](bench/) is built from COMPare's public per-trial assessment sheets with a locked, journal-stratified dev/holdout split (`bench/split.sha256`). The holdout split is guarded by a lock file (see the disclosed reruns below).
 
+> **Gold labels are coarse.** COMPare marks each registered outcome only as reported or missing. This benchmark does not test detection of demoted or promoted primary outcomes, nor timepoint or metric changes; TrialGuard's fine verdicts are collapsed to those two categories before scoring.
+
 ```bash
 # TrialGuard on dev full-text trials (5 runs)
 uv run python run_benchmark.py --split dev --full-text --runs 5
@@ -165,6 +167,8 @@ uv run python run_benchmark.py --split dev --full-text --plan-only
 | Quote alignment | 0.99 | n/a |
 | USD / paper / run | 0.0047 | 0.00042 |
 
+> **Dev result files:** [`bench/results/dev-fulltext.json`](bench/results/dev-fulltext.json) and [`bench/results/dev-fulltext-baseline.json`](bench/results/dev-fulltext-baseline.json), with the run logs alongside. Recompute the table above from those files with `uv run python scripts/compare_common_trials.py bench/results/dev-fulltext.json bench/results/dev-fulltext-baseline.json`.
+
 ### Holdout (not used for tuning)
 
 12 holdout trials have full text; 11 more are paywalled and excluded. TrialGuard's reported run (run 3, commit `811e431`) scored 8 of the 12: the other 4 hit network read timeouts mid-run and were skipped. The baseline scored all 12. The first table compares both on the same 8 trials (`scripts/compare_common_trials.py`).
@@ -174,6 +178,8 @@ uv run python run_benchmark.py --split dev --full-text --plan-only
 | Outcome macro-F1 | 0.596 | **0.771** |
 | Novel-count MAE | 10.0 | **5.1** |
 | Trial-level balanced accuracy / MCC | 1.00 / 1.00 | 1.00 / 1.00 |
+
+> The 1.00 trial-level scores on these 8 trials rest on **1 discrepant trial out of 8** (NCT00756600); the other 7 are non-discrepant in both gold and prediction. Both methods identify that one trial correctly.
 
 | Each side's full holdout run | TrialGuard (N = 8) | LLM-only baseline (N = 12) |
 | --- | ---: | ---: |
@@ -185,6 +191,8 @@ uv run python run_benchmark.py --split dev --full-text --plan-only
 **On the holdout, the LLM-only baseline beats TrialGuard on outcome-level accuracy.** Both get every trial-level verdict right. TrialGuard's main error is `MISSING_SECONDARY`: 5 predicted, 0 of 2 correct, the same weakness the dev set showed.
 
 > **Holdout reruns, disclosed:** the holdout ran three times for TrialGuard with no change to extraction or scoring. Run 1 (`holdout-fulltext-run1-epmc-outage.json`) and run 2 (`holdout-fulltext-run2-epmc-503.json`) lost 7 and 9 of the 12 trials to Europe PMC returning HTTP 502/503. We then added retries for brief upstream failures (PR #26) and committed in advance to reporting run 3 whatever it showed. The baseline ran once. All four result files and `bench/results/HOLDOUT_LOCK` are in the repo.
+
+> **Commit provenance:** the dev numbers describe `4f09980`; the holdout numbers describe `811e431`. Later commits changed behaviour (fixes after the holdout) and were not re-benchmarked, and the holdout is never rerun.
 
 > **Notes**: No confidence intervals are reported because N is too small. Paywalled papers without accessible full text (open-access XML or a local PDF under `data/papers/<NCT>.pdf`) are excluded from full-text runs.
 
