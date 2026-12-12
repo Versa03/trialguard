@@ -139,7 +139,7 @@ Or, for Claude Code's `.mcp.json` (other clients that support streamable HTTP ta
 
 ## Benchmark
 
-The gold set in [`bench/`](bench/) is built from COMPare's public per-trial assessment sheets with a locked, journal-stratified dev/holdout split (`bench/split.sha256`). The holdout split is guarded by a lock file and runs **exactly once** after feature freeze.
+The gold set in [`bench/`](bench/) is built from COMPare's public per-trial assessment sheets with a locked, journal-stratified dev/holdout split (`bench/split.sha256`). The holdout split is guarded by a lock file (see the disclosed reruns below).
 
 ```bash
 # TrialGuard on dev full-text trials (5 runs)
@@ -165,16 +165,26 @@ uv run python run_benchmark.py --split dev --full-text --plan-only
 | Quote alignment | 0.99 | n/a |
 | USD / paper / run | 0.0047 | 0.00042 |
 
-### Holdout (run once, after freeze)
+### Holdout (not used for tuning)
 
-| Metric | TrialGuard | LLM-only baseline |
+12 holdout trials have full text; 11 more are paywalled and excluded. TrialGuard's reported run (run 3, commit `811e431`) scored 8 of the 12: the other 4 hit network read timeouts mid-run and were skipped. The baseline scored all 12. The first table compares both on the same 8 trials (`scripts/compare_common_trials.py`).
+
+| Same 8 trials, 21 outcome decisions | TrialGuard | LLM-only baseline |
 | --- | ---: | ---: |
-| Outcome macro-F1 | TBD | TBD |
-| Novel-count MAE | TBD | TBD |
-| Outcome-decision stability | TBD | TBD |
-| Trial stability | TBD | TBD |
-| Quote alignment | TBD | TBD |
-| USD / paper / run | TBD | TBD |
+| Outcome macro-F1 | 0.596 | **0.771** |
+| Novel-count MAE | 10.0 | **5.1** |
+| Trial-level balanced accuracy / MCC | 1.00 / 1.00 | 1.00 / 1.00 |
+
+| Each side's full holdout run | TrialGuard (N = 8) | LLM-only baseline (N = 12) |
+| --- | ---: | ---: |
+| Outcome-decision stability (5 runs) | 0.735 | 0.838 |
+| Trial stability (5 runs) | 1.00 | 1.00 |
+| Quote alignment | 0.986 | n/a |
+| USD / paper / run | 0.0054 | 0.00057 |
+
+**On the holdout, the LLM-only baseline beats TrialGuard on outcome-level accuracy.** Both get every trial-level verdict right. TrialGuard's main error is `MISSING_SECONDARY`: 5 predicted, 0 of 2 correct, the same weakness the dev set showed.
+
+> **Holdout reruns, disclosed:** the holdout ran three times for TrialGuard with no change to extraction or scoring. Run 1 (`holdout-fulltext-run1-epmc-outage.json`) and run 2 (`holdout-fulltext-run2-epmc-503.json`) lost 7 and 9 of the 12 trials to Europe PMC returning HTTP 502/503. We then added retries for brief upstream failures (PR #26) and committed in advance to reporting run 3 whatever it showed. The baseline ran once. All four result files and `bench/results/HOLDOUT_LOCK` are in the repo.
 
 > **Notes**: No confidence intervals are reported because N is too small. Paywalled papers without accessible full text (open-access XML or a local PDF under `data/papers/<NCT>.pdf`) are excluded from full-text runs.
 
@@ -223,7 +233,7 @@ run_benchmark.py     # Reproducible benchmark CLI with holdout lock and budget g
 - **ClinicalTrials.gov only**: Other trial registries (ISRCTN, EudraCT, ANZCTR, etc.) are not supported.
 - **No registry version-history diffs**: ClinicalTrials.gov internal history endpoints are not publicly accessible; TrialGuard compares against the current registry entry and flags post-publication updates.
 - **Paywalled papers**: Without open-access full text or a user-supplied PDF, TrialGuard falls back to abstract-only mode and suppresses `MISSING_*` verdicts; paywalled papers without full text are excluded from full-text benchmarks.
-- **Small benchmark N**: Dev results cover 6 full-text trials (31 outcome decisions) with no confidence intervals. While the verdict engine is byte-identical given its inputs, end-to-end recall and stability still depend on the extraction LLM.
+- **Small benchmark N, and no win yet**: dev covers 6 full-text trials (31 outcome decisions) and the holdout 8 scored trials (21 decisions), with no confidence intervals. TrialGuard leads the baseline on dev but trails it on the holdout. While the verdict engine is byte-identical given its inputs, end-to-end recall and stability still depend on the extraction LLM.
 - **Neutral reporting only**: TrialGuard reports structural discrepancies between registry entries and published text and never infers intent or alleges misconduct.
 
 ## License & Acknowledgements

@@ -1,0 +1,81 @@
+{
+  "trialguard": [
+    {
+      "mode": "trialguard",
+      "git_sha": "e9c865131b439619304b190d4d3717192235cddd",
+      "split_hash": "3c99cd1af24246d97dc01f4b10f14b68f30854808f025fd48e3e25ec62822c0f",
+      "gold_sha256": "a63bd242dcac6182a7dcbc8eef234f52f2c9f06bafdae88b0bfb3cd583a212e1",
+      "utc_time": "2026-12-12T12:11:54.199521+00:00",
+      "argv": [
+        "--split",
+        "holdout",
+        "--full-text",
+        "--runs",
+        "5",
+        "--max-usd",
+        "0.50"
+      ],
+      "force_holdout": false,
+      "n_holdout_trials": 12
+    },
+    {
+      "mode": "trialguard",
+      "git_sha": "e9c865131b439619304b190d4d3717192235cddd",
+      "split_hash": "3c99cd1af24246d97dc01f4b10f14b68f30854808f025fd48e3e25ec62822c0f",
+      "gold_sha256": "a63bd242dcac6182a7dcbc8eef234f52f2c9f06bafdae88b0bfb3cd583a212e1",
+      "utc_time": "2026-12-12T12:45:21.829442+00:00",
+      "argv": [
+        "--split",
+        "holdout",
+        "--full-text",
+        "--runs",
+        "5",
+        "--max-usd",
+        "0.50",
+        "--i-know-holdout-is-final"
+      ],
+      "force_holdout": true,
+      "n_holdout_trials": 12
+    },
+    {
+      "mode": "trialguard",
+      "git_sha": "811e431339edd2243f9279c7bd0a60b87047fb3b",
+      "split_hash": "3c99cd1af24246d97dc01f4b10f14b68f30854808f025fd48e3e25ec62822c0f",
+      "gold_sha256": "a63bd242dcac6182a7dcbc8eef234f52f2c9f06bafdae88b0bfb3cd583a212e1",
+      "utc_time": "2026-12-12T13:36:21.742347+00:00",
+      "argv": [
+        "--split",
+        "holdout",
+        "--full-text",
+        "--runs",
+        "5",
+        "--max-usd",
+        "0.50",
+        "--i-know-holdout-is-final"
+      ],
+      "force_holdout": true,
+      "n_holdout_trials": 12
+    }
+  ],
+  "baseline": [
+    {
+      "mode": "baseline",
+      "git_sha": "e9c865131b439619304b190d4d3717192235cddd",
+      "split_hash": "3c99cd1af24246d97dc01f4b10f14b68f30854808f025fd48e3e25ec62822c0f",
+      "gold_sha256": "a63bd242dcac6182a7dcbc8eef234f52f2c9f06bafdae88b0bfb3cd583a212e1",
+      "utc_time": "2026-12-12T11:46:49.239137+00:00",
+      "argv": [
+        "--split",
+        "holdout",
+        "--full-text",
+        "--runs",
+        "5",
+        "--baseline",
+        "--max-usd",
+        "0.10"
+      ],
+      "force_holdout": false,
+      "n_holdout_trials": 12
+    }
+  ]
+}
