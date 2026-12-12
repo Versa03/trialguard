@@ -14,6 +14,7 @@ import pypdfium2 as pdfium
 from trialguard.models import Paper, PaperSection, ResolvedIds
 
 EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
+NCBI_EFETCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 _HEADERS = {"User-Agent": "TrialGuard/0.1 (research tool)"}
 _TIMEOUT = 60.0
 _MIN_PDF_TEXT_CHARS = 500
@@ -456,12 +457,8 @@ def _epmc_get(client: httpx.Client, url: str, **kwargs) -> httpx.Response:
         return client.get(url, headers=_HEADERS, timeout=_TIMEOUT, **kwargs)
 
 
-def fetch_oa_paper(pmcid: str, client: httpx.Client) -> Paper | None:
-    r = _epmc_get(client, f"{EPMC}/{pmcid}/fullTextXML")
-    if r.status_code == 404:
-        return None
-    r.raise_for_status()
-    text = r.text.strip()
+def _full_text(xml: str) -> Paper | None:
+    text = xml.strip()
     if not text:
         return None
     try:
@@ -478,6 +475,29 @@ def fetch_oa_paper(pmcid: str, client: httpx.Client) -> Paper | None:
     if not any(s.name != "abstract" and s.text.strip() for s in paper.sections):
         return None
     return paper
+
+
+def fetch_oa_paper(pmcid: str, client: httpx.Client) -> Paper | None:
+    """Full text from Europe PMC, else from NCBI PMC.
+
+    Europe PMC serves XML only for its open-access subset and answers author manuscripts (free to read under funder
+    public-access policies) with a 500, while NCBI's E-utilities return their full JATS body.
+    """
+    r = _epmc_get(client, f"{EPMC}/{pmcid}/fullTextXML")
+    if r.status_code == 200 and (paper := _full_text(r.text)) is not None:
+        return paper
+    if r.status_code != 200 and r.status_code != 404 and r.status_code < 500:
+        r.raise_for_status()
+    return _fetch_ncbi_pmc(pmcid, client)
+
+
+def _fetch_ncbi_pmc(pmcid: str, client: httpx.Client) -> Paper | None:
+    digits = re.sub(r"(?i)^pmc", "", pmcid.strip())
+    try:
+        r = client.get(NCBI_EFETCH, params={"db": "pmc", "id": digits, "tool": "trialguard"}, headers=_HEADERS, timeout=_TIMEOUT)
+    except httpx.TransportError:
+        return None
+    return _full_text(r.text) if r.status_code == 200 else None
 
 
 _BLOCK_HTML_RE = re.compile(
