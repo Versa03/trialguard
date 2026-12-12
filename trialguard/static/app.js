@@ -24,6 +24,7 @@ const CATEGORY_LABEL = {
   NEW_PRIMARY: "New · primary",
   NEW_SECONDARY: "New · secondary",
   REPORTED_NON_ENDPOINT: "Reported · non-endpoint",
+  BASELINE_CHARACTERISTIC: "Baseline characteristic",
 };
 
 const SOURCE_LABEL = {
@@ -201,6 +202,9 @@ function registeredCell(result, decision) {
 }
 
 function reportedCell(result, decision) {
+  if (decision.category === "BASELINE_CHARACTERISTIC") {
+    return `<span class="sub">Presented only in the paper's baseline characteristics, not as an outcome</span>`;
+  }
   const rep = result.reported?.[decision.reported_index];
   if (!rep) return `<span class="sub">—</span>`;
   const o = rep.outcome || {};
@@ -344,7 +348,7 @@ function toMarkdown(result) {
     const reg = (result.registry?.outcomes || []).find((o) => o.id === d.registered_id);
     const rep = result.reported?.[d.reported_index];
     const regText = reg ? `${reg.id} ${reg.role}: ${reg.measure}` : "—";
-    const repText = rep ? rep.outcome.measure || "—" : "—";
+    const repText = rep ? rep.outcome.measure || "—" : d.category === "BASELINE_CHARACTERISTIC" ? "baseline table only" : "—";
     lines.push(`| ${mdCell(CATEGORY_LABEL[d.category] || d.category) + (d.major ? " ★" : "")} | ${mdCell(regText)} | ${mdCell(repText)} |`);
     if (rep?.outcome?.quote) {
       lines.push(`| | | > “${mdCell(rep.outcome.quote)}” (§ ${mdCell(rep.outcome.section)}, quote score ${mdCell(rep.quote_score)}) |`);

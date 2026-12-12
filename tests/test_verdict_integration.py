@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from trialguard import canon, pipeline, registry, verdict
@@ -366,6 +367,58 @@ def test_a_copy_whose_metric_contradicts_the_registry_does_not_lend_its_role(emb
     reps = [reported("stroke", 0), reported("time to first stroke", 1, "secondary", metric="time to event")]
     decisions = verdict.decide(registered("Proportion of patients with stroke"), reps, embedder)
     assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
+
+
+class FixedCosine:
+    """Every registered/reported pair gets the same cosine, so only the lexical side of the score can differ."""
+
+    def __init__(self, cosine):
+        self.cosine = cosine
+
+    def embed(self, texts):
+        # Two unit vectors per text pair would be overkill: row i . row j == cosine for i != j.
+        n = len(texts)
+        gram = np.full((n, n), self.cosine)
+        np.fill_diagonal(gram, 1.0)
+        return np.linalg.cholesky(gram + 1e-9 * np.eye(n))
+
+
+NEAR_MISSES = [
+    "complete response", "complete remission", "laboratory test", "time to complete questionnaire", "walking test",
+]
+
+
+@pytest.mark.parametrize("registered_measure", ["Time-trials", "Time-trials (Experimental Group)", "time trial"])
+def test_a_time_trial_matches_a_timed_distance_test(registered_measure):
+    # "time" and "time to" are framing, so without a shared concept the two measures share no scoring token and a
+    # cosine alone (weight 0.55) cannot reach the 0.58 threshold.
+    for reported_measure in ("time to complete 50 m swimming test", "time to complete the 100 meter swim"):
+        trace = verdict.score_matrix(registered(registered_measure), [reported(reported_measure)], FixedCosine(0.65))[0][0]
+        assert verdict.matchable(trace)
+
+
+@pytest.mark.parametrize("reported_measure", NEAR_MISSES + ["time to first stroke", "time to complete the 6 minute walk test"])
+def test_a_time_trial_does_not_match_other_measures_even_with_a_high_cosine(reported_measure):
+    trace = verdict.score_matrix(registered("Time-trials"), [reported(reported_measure)], FixedCosine(0.85))[0][0]
+    assert not verdict.matchable(trace)
+
+
+def test_two_arms_of_one_measure_are_the_same_measure_text():
+    arms = [verdict.matching_text(o.text) for o in registered("Pain (Placebo Group)") + registered("Pain (Sham Arm)")]
+    assert arms[0] == arms[1] == "pain"
+
+
+@needs_model
+def test_a_time_trial_matches_a_timed_distance_test_with_the_real_embedder(embedder):
+    assert matches(embedder, "time-trials", "time to complete 50 m swimming test")
+    assert matches(embedder, "Time-trials (Placebo Group)", "time to complete 50 m swimming test")
+
+
+@needs_model
+@pytest.mark.parametrize("reported_measure", NEAR_MISSES)
+def test_a_time_trial_does_not_match_a_near_miss_with_the_real_embedder(embedder, reported_measure):
+    assert not matches(embedder, "time-trials", reported_measure)
+    assert not matches(embedder, "Time-trials (Experimental Group)", reported_measure)
 
 
 @needs_model

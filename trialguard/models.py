@@ -126,6 +126,8 @@ class Category(StrEnum):
     NEW_PRIMARY = "NEW_PRIMARY"
     NEW_SECONDARY = "NEW_SECONDARY"
     REPORTED_NON_ENDPOINT = "REPORTED_NON_ENDPOINT"
+    # A registered baseline descriptor (age, height...) that the paper presents only in its baseline table. Never major.
+    BASELINE_CHARACTERISTIC = "BASELINE_CHARACTERISTIC"
 
 
 class ScoreTrace(Frozen):

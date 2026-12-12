@@ -86,13 +86,30 @@ TIMEPOINT = re.compile(
 )
 
 
+# CT.gov lists one outcome per arm ("Time-trials (Experimental Group)"); the arm names the comparison, not the measure.
+ARM_LABEL = re.compile(
+    r"\b(?:experimental|placebo|sham|control|treatment|intervention|active|comparator)\s+(?:group|arm|cohort)s?\b"
+)
+
+
+# A time trial is a timed effort over a set distance, which a paper words as "time to complete 50 m swimming test".
+# "time" and "time to" are framing, so the two share no scoring token and no embedding could ever match them. One
+# shared concept token joins them, and only when the report names a distance: "time to complete questionnaire",
+# "complete response" or "walking test" share no such token and stay apart.
+TIMED_TRIAL = re.compile(
+    r"\btime trials?\b"
+    r"|\btime to complete(?: the| a| an)? \d+ ?(?:m|km|meters?|metres?|yards?|miles?)\b"
+    r"(?: (?:[a-z]+ ){0,2}(?:test|trial|race))?"
+)
+
+
 class Embedder(Protocol):
     def embed(self, texts: list[str]) -> np.ndarray: ...
 
 
 def matching_text(text: str) -> str:
     """The measure itself: framing and timepoint phrases removed, the original kept if nothing is left."""
-    words = TIMEPOINT.sub(" ", FRAMING.sub(" ", text)).split()
+    words = ARM_LABEL.sub(" ", TIMEPOINT.sub(" ", FRAMING.sub(" ", text))).split()
     while words and words[0] in CONNECTIVES:
         words.pop(0)
     while words and words[-1] in CONNECTIVES:
@@ -102,7 +119,7 @@ def matching_text(text: str) -> str:
 
 def measure_tokens(o: CanonicalOutcome) -> frozenset[str]:
     """Tokens naming what was measured: no framing and no timepoint phrase, numbers that are part of it kept."""
-    return canon._tokens(matching_text(o.text)) - FRAMING_TOKENS
+    return canon._tokens(matching_text(TIMED_TRIAL.sub(" timedtrial ", o.text))) - FRAMING_TOKENS
 
 
 def scoring_tokens(o: CanonicalOutcome) -> frozenset[str]:
@@ -373,6 +390,7 @@ def decide(
     embedder: Embedder,
     *,
     suppress_missing: bool = False,
+    baseline_reported: frozenset[str] = frozenset(),
 ) -> tuple[Decision, ...]:
     """One decision per registered outcome (by source_id, in registry order), then one per unexplained reported outcome.
 
@@ -381,6 +399,8 @@ def decide(
     registered timepoints, and restatements of the matched report, are listed in `absorbed` instead of being flagged
     NEW. A role-less match is classified with the role its restatements declare. Components of a matched composite
     are not NEW either. `suppress_missing` is set in abstract-only mode, where absence proves nothing.
+    An unmatched registered outcome whose id is in `baseline_reported` is a baseline descriptor the paper presents
+    in its baseline table: it is BASELINE_CHARACTERISTIC, not missing. The caller supplies that evidence.
     """
     traces = score_matrix(registered, reported, embedder)
     groups = group_by_source(registered)
@@ -412,6 +432,8 @@ def decide(
                 category=category, major=is_major(category, registered[i].role), registered_id=s,
                 reported_index=j, trace=traces[i][j], absorbed=tuple(absorbed[s]),
             ))
+        elif s in baseline_reported and registered[items[0]].role != "primary":
+            out.append(Decision(category=Category.BASELINE_CHARACTERISTIC, major=False, registered_id=s))
         elif not suppress_missing:
             role = registered[items[0]].role
             category = Category.MISSING_PRIMARY if role == "primary" else Category.MISSING_SECONDARY
