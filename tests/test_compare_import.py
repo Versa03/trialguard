@@ -2,6 +2,7 @@ import csv
 import json
 import re
 from pathlib import Path
+from urllib.parse import unquote_to_bytes
 
 import httpx
 import pytest
@@ -676,6 +677,7 @@ def test_fetch_compare_strips_contact_fields_from_master_json(tmp_path: Path) ->
         '"author": [{"name": {"$t": "someone"}, '
         '"email": {"$t": "someone@example.com"}}], '
         '"entry": [{"gsx$studyid": {"$t": "1"}, '
+        '"content": {"$t": "https://docs.google.com/open?authuser=someone%40example.com&id=x"}, '
         '"gsx$linktoassessment": '
         '{"$t": "https://docs.google.com/spreadsheets/d/private/edit#gid=0"}}]}})'
     )
@@ -691,6 +693,7 @@ def test_fetch_compare_strips_contact_fields_from_master_json(tmp_path: Path) ->
     assert "author" not in saved["feed"]
     assert "email" not in json.dumps(saved)
     assert "someone@example.com" not in json.dumps(saved)
+    assert "someone%40example.com" not in json.dumps(saved)
 
 
 # --- committed-data hygiene ----------------------------------------------
@@ -703,7 +706,7 @@ def test_no_committed_bench_file_contains_an_email_address() -> None:
     offenders = [
         str(path.relative_to(_BENCH_ROOT))
         for path in sorted(_BENCH_ROOT.rglob("*"))
-        if path.is_file() and _EMAIL_SHAPED.search(path.read_bytes())
+        if path.is_file() and _EMAIL_SHAPED.search(unquote_to_bytes(path.read_bytes()))
     ]
     assert offenders == []
 

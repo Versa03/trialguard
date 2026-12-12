@@ -240,10 +240,14 @@ def _wrap(raw: str) -> str:
 
 
 _CONTACT_KEYS = frozenset({"author", "email"})
+_AUTHUSER_PARAM = re.compile(r"authuser=[^&\s\"]*&?")
 
 
 def _scrub_contact_fields(node: Any) -> Any:
     """Drop feed metadata that identifies a person (author name, email address).
+
+    Google Docs links also carry the viewer's account as ``authuser=<email>``;
+    that parameter is stripped from every string.
 
     The sheet's ``feed.author`` block carries the owner's Google account; none of
     it is assessment data, so a saved master.json must never contain it.
@@ -256,6 +260,8 @@ def _scrub_contact_fields(node: Any) -> Any:
         }
     if isinstance(node, list):
         return [_scrub_contact_fields(value) for value in node]
+    if isinstance(node, str):
+        return _AUTHUSER_PARAM.sub("", node)
     return node
 
 
