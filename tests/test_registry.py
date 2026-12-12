@@ -313,6 +313,18 @@ def test_result_reference_beats_derived_and_background() -> None:
     assert resolved.pmid == "36361500"
 
 
+def test_the_earliest_result_reference_is_the_main_paper_even_when_listed_last() -> None:
+    study = study_with_refs(
+        [
+            {"pmid": "37340371", "type": "RESULT"},
+            {"pmid": "36361500", "type": "RESULT"},
+        ]
+    )
+    with fixture_client({"NCT03876145": study}) as client:
+        resolved = resolve("NCT03876145", client)
+    assert resolved.pmid == "36361500"
+
+
 def test_derived_reference_beats_background() -> None:
     study = study_with_refs(
         [

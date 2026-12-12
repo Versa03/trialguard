@@ -352,13 +352,17 @@ def _ref_priority(ref: dict) -> float | None:
 
 
 def _first_reference_pmid(study: dict) -> str | None:
-    best: tuple[float, str] | None = None
-    for ref in _references(study):
-        pmid = ref.get("pmid")
-        priority = _ref_priority(ref)
-        if pmid and priority is not None and (best is None or priority < best[0]):
-            best = (priority, str(pmid))
-    return best[1] if best else None
+    """The trial's main results paper: the best-ranked citation type, and within it the earliest PMID.
+
+    Registries list follow-up and secondary analyses as RESULT citations too, often ahead of the primary report;
+    PMIDs are assigned in publication order, so the lowest one is the first paper on the trial's results.
+    """
+    candidates = [
+        (priority, int(pmid))
+        for ref in _references(study)
+        if (pmid := str(ref.get("pmid") or "").strip()).isdigit() and (priority := _ref_priority(ref)) is not None
+    ]
+    return str(min(candidates)[1]) if candidates else None
 
 
 def _reference_pmids(study: dict) -> tuple[str, ...]:
