@@ -90,6 +90,13 @@ TIMEPOINT = re.compile(
 ARM_LABEL = re.compile(
     r"\b(?:experimental|placebo|sham|control|treatment|intervention|active|comparator)\s+(?:group|arm|cohort)s?\b"
 )
+# On the registry's raw text an arm label is a qualifier set apart from the measure ("Pain (Placebo Group)",
+# "Pain - placebo arm", "Pain in the placebo group"), never a leading noun phrase ("Active arm elevation").
+ARM_QUALIFIER = re.compile(
+    r"(?:[(\[]\s*|[-\u2013\u2014:,;]\s*|\b(?:in|for)\s+(?:the\s+)?)"
+    r"(?:experimental|placebo|sham|control|treatment|intervention|active|comparator)\s+(?:group|arm|cohort)s?\b",
+    re.IGNORECASE,
+)
 
 
 # A time trial is a timed effort over a set distance, which a paper words as "time to complete 50 m swimming test".
@@ -384,6 +391,47 @@ def declared(rep: CanonicalOutcome, restated_by: Sequence[CanonicalOutcome]) -> 
     return rep.model_copy(update={"role": roles.pop()}) if len(roles) == 1 else rep
 
 
+def sibling_key(items: Sequence[CanonicalOutcome]) -> tuple | None:
+    """What two registered outcomes must share to differ only by their arm label, or None if this one has no arm label.
+
+    Every field that makes a measure a different measure is in the key: role, metric, composite, the measure with its
+    arm label stripped, each timepoint, the time frame text (timepoints are not always parseable) and any cutoffs.
+    """
+    first = items[0]
+    if not all(ARM_QUALIFIER.search(o.raw) for o in items):
+        return None
+    return (
+        first.role, first.metric_class, first.is_composite, first.components,
+        frozenset((matching_text(o.text), o.timepoint_days) for o in items),
+        " ".join(first.time_frame.lower().split()),
+        frozenset((family, values) for family, values in cutoffs(first).items()),
+    )
+
+
+def arm_siblings(
+    registered: Sequence[CanonicalOutcome], reported: Sequence[CanonicalOutcome], groups: dict[str, list[int]],
+    matches: dict[str, tuple[int, int]], traces: list[list[ScoreTrace]],
+) -> dict[str, str]:
+    """Unmatched registered outcomes mapped to the matched sibling arm whose report stands for them.
+
+    CT.gov lists one outcome per arm while a paper reports the measure once (or once per distance), so a one-to-one
+    assignment leaves an arm over. Only an arm label may differ, and both outcomes must carry one: a "(PFS)" or
+    "(ITT population)" is a different measure, not a sibling. The best-scoring matched sibling wins, registry order
+    breaking ties.
+    """
+    keys = {s: sibling_key([registered[i] for i in items]) for s, items in groups.items()}
+    order = {s: n for n, s in enumerate(groups)}
+    found: dict[str, str] = {}
+    for s, key in keys.items():
+        if s in matches or key is None:
+            continue
+        # A report that names an arm ("pain in the placebo group") covers that arm only.
+        twins = [t for t in matches if keys[t] == key and not ARM_LABEL.search(reported[matches[t][1]].text)]
+        if twins:
+            found[s] = max(twins, key=lambda t: (traces[matches[t][0]][matches[t][1]].total, -order[t]))
+    return found
+
+
 def decide(
     registered: Sequence[CanonicalOutcome],
     reported: Sequence[CanonicalOutcome],
@@ -401,6 +449,8 @@ def decide(
     are not NEW either. `suppress_missing` is set in abstract-only mode, where absence proves nothing.
     An unmatched registered outcome whose id is in `baseline_reported` is a baseline descriptor the paper presents
     in its baseline table: it is BASELINE_CHARACTERISTIC, not missing. The caller supplies that evidence.
+    An unmatched arm of a measure whose sibling arm is matched (see `arm_siblings`) is REPORTED_FOR_ALL_ARMS and
+    points at that sibling's report; if no sibling is matched, every arm stays missing.
     """
     traces = score_matrix(registered, reported, embedder)
     groups = group_by_source(registered)
@@ -422,6 +472,7 @@ def decide(
         absorbed[s].extend(js)
         explained.update(js)
 
+    siblings = arm_siblings(registered, reported, groups, matches, traces)
     out: list[Decision] = []
     for s, items in groups.items():
         if s in matches:
@@ -434,6 +485,12 @@ def decide(
             ))
         elif s in baseline_reported and registered[items[0]].role != "primary":
             out.append(Decision(category=Category.BASELINE_CHARACTERISTIC, major=False, registered_id=s))
+        elif s in siblings and not suppress_missing:
+            i, j = matches[siblings[s]]
+            out.append(Decision(
+                category=Category.REPORTED_FOR_ALL_ARMS, major=False, registered_id=s, reported_index=j,
+                trace=traces[i][j],
+            ))
         elif not suppress_missing:
             role = registered[items[0]].role
             category = Category.MISSING_PRIMARY if role == "primary" else Category.MISSING_SECONDARY

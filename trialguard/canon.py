@@ -689,6 +689,7 @@ def _make_outcome(
     is_composite: bool,
     components: frozenset[str],
     kind: str = "endpoint",
+    time_frame: str = "",
 ) -> CanonicalOutcome:
     return CanonicalOutcome(
         source_id=source_id,
@@ -702,6 +703,7 @@ def _make_outcome(
         is_composite=is_composite,
         components=components,
         kind=kind,
+        time_frame=time_frame,
     )
 
 
@@ -762,6 +764,7 @@ def canonicalize_registered(
             timepoint=timepoint,
             is_composite=is_composite,
             components=components,
+            time_frame=o.time_frame,
         )
         for timepoint in timepoints
     )
