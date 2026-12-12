@@ -207,6 +207,17 @@ def test_matching_text_strips_timepoints_but_keeps_measure_numbers(text, expecte
     "a, b",
     [
         ("HbA1c", "Proportion of patients with HbA1c < 7%"),
+        ("Percentage of Participants Achieving HbA1c < 7.0%", "Proportion of patients with HbA1c < 7%"),
+        ("ACR 20 response rate (95% CI)", "ACR 20 response"),
+        ("SF-36 v2 physical component score", "SF-36 physical component score"),
+        ("Change from baseline in PHQ-9 total score (0-27)", "Change in PHQ-9 total score"),
+        ("Mean change in FEV1 in patients with type 2 diabetes", "Mean change in FEV1"),
+        ("FEV1 with tiotropium 18 mcg", "FEV1"),
+        ("HbA1c < 7.0% on 10 mg", "HbA1c < 7.0%"),
+        ("FEV1 in adults aged 18-65 years", "FEV1"),
+        ("HbA1c < 7.0%", "HbA1c < 7.0% (53 mmol/mol)"),
+        ("Change From Baseline in DAS28 at Months 3, 6", "Change from baseline in DAS28 at 6 months"),
+        ("Proportion of patients with weight loss over 24 weeks", "Proportion of patients with weight loss"),
         ("SF-36 physical component score", "SF-36 physical component score at 12 weeks"),
         ("Change in HbA1c at 26 weeks", "HbA1c change from baseline to week 26"),
     ],
@@ -214,3 +225,16 @@ def test_matching_text_strips_timepoints_but_keeps_measure_numbers(text, expecte
 def test_one_sided_or_equal_numbers_do_not_veto(embedder, a, b):
     trace = verdict.score_matrix(registered(a), [reported(b)], embedder)[0][0]
     assert trace.vetoed_by is None
+
+
+@needs_model
+def test_decimal_cutoffs_are_compared_whole(embedder):
+    trace = verdict.score_matrix(
+        registered("Proportion of patients achieving HbA1c < 6.5%"), [reported("Proportion of patients achieving HbA1c < 5.6%")], embedder
+    )[0][0]
+    assert trace.vetoed_by == "different_threshold"
+
+
+def test_visit_numbers_are_timepoints():
+    assert verdict.matching_text("change in hba1c at visit 4 week 24") == "hba1c"
+    assert verdict.matching_text("change from baseline in das28 at months 3 6") == "das28"

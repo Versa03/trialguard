@@ -70,6 +70,7 @@ CONNECTIVES = frozenset({"in", "of", "at", "to", "for", "with", "from", "by", "o
 UNIT = r"(?:hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)"
 NUM = r"\d+(?:\.\d+)?"
 NUM_LIST = rf"{NUM}(?:\s*(?:,|and|or|&|to|-)\s*{NUM})*"
+UNIT_FIRST_LIST = rf"{NUM}(?:\s*(?:,|and|or|&|to|-)?\s*{NUM})*"
 AFTER_EVENT = (
     r"(?:post[- ]?|after )(?:randomi[sz]ation|baseline|dos(?:e|ing)|treatment|surgery|operation|operative(?:ly)?|op"
     r"|infusion|injection|intervention|procedure|partum|delivery|discharge|transplant(?:ation)?|enrol?ment)\b"
@@ -78,7 +79,7 @@ AFTER_EVENT = (
 # share words, and stripping bare digits instead would merge thresholds such as "PASI 75" and "PASI 90".
 TIMEPOINT = re.compile(
     rf"\b(?:(?:at|to|over|through|by|after|within|during|until|up to)\s+)?"
-    rf"(?:{UNIT}\s*{NUM_LIST}|{NUM_LIST}[\s-]*{UNIT}\b(?:\s*{AFTER_EVENT})?)"
+    rf"(?:visits?\s*\d+|{UNIT}\s*{UNIT_FIRST_LIST}|{NUM_LIST}[\s-]*{UNIT}\b(?:\s*{AFTER_EVENT})?)"
     r"|\b(?:follow[- ]?up|baseline)\b"
 )
 
@@ -142,15 +143,29 @@ def role_bonus(reg: CanonicalOutcome, rep: CanonicalOutcome) -> float:
     return ROLE_SAME if rep.role in ("primary", "secondary") and reg.role == rep.role else 0.0
 
 
-def measure_numbers(o: CanonicalOutcome) -> frozenset[float]:
-    """Numbers left in the measure after timepoints are stripped: cutoffs, grades and scale versions."""
-    return frozenset(float(n) for n in re.findall(NUM, matching_text(o.text)))
+COMPARATOR = r"(?:<=|>=|\u2264|\u2265|<|>|at least|at most|less than|greater than|more than|below|above)"
+CUTOFF = re.compile(rf"{COMPARATOR}\s*({NUM})(?!\s*{UNIT}\b)")
+NAMED_CUTOFF = re.compile(r"\b(pasi|acr|easi|asas|grade)[\s-]*(\d+)\b")
+
+
+def cutoffs(o: CanonicalOutcome) -> dict[str, frozenset[float]]:
+    """Explicit thresholds in the raw text, by family: comparator cutoffs ("< 7.0%") and named levels (PASI 75)."""
+    raw = o.raw.lower()
+    found: dict[str, set[float]] = {}
+    for value in CUTOFF.findall(raw):
+        found.setdefault("comparator", set()).add(float(value))
+    for family, value in NAMED_CUTOFF.findall(raw):
+        found.setdefault(family, set()).add(float(value))
+    return {k: frozenset(v) for k, v in found.items()}
 
 
 def threshold_conflict(reg: CanonicalOutcome, rep: CanonicalOutcome) -> str | None:
-    """PASI 75 vs PASI 90, HbA1c < 7% vs < 6.5%, grade 3 vs grade 4: both name a number and the numbers differ."""
-    a, b = measure_numbers(reg), measure_numbers(rep)
-    return "different_threshold" if a and b and a != b else None
+    """PASI 75 vs PASI 90, HbA1c < 7% vs < 6.5%, grade 3 vs grade 4: the same kind of cutoff with different values.
+
+    Incidental numbers (95% CI, SF-36 v2, doses, age bands, scale ranges) are not cutoffs and never veto.
+    """
+    a, b = cutoffs(reg), cutoffs(rep)
+    return "different_threshold" if any(a[k] != b[k] for k in a.keys() & b.keys()) else None
 
 
 def score_pair(reg: CanonicalOutcome, rep: CanonicalOutcome, cosine: float) -> ScoreTrace:
