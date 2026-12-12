@@ -1180,3 +1180,26 @@ def test_openrouter_requests_pin_a_provider_order_and_seed(monkeypatch):
 def test_other_endpoints_get_no_openrouter_routing_fields(monkeypatch):
     payload = _sent_payload("http://localhost:8000/v1", monkeypatch)
     assert "provider" not in payload and "seed" not in payload
+
+
+def test_outcome_schema_and_prompt_include_kind() -> None:
+    item_schema = OUTCOME_SCHEMA["properties"]["outcomes"]["items"]
+    assert "kind" in item_schema["required"]
+    assert set(item_schema["properties"]["kind"]["enum"]) == {
+        "endpoint",
+        "subgroup",
+        "safety_event",
+        "baseline",
+        "sensitivity",
+        "process",
+    }
+    prompt = build_prompt(make_paper())
+    assert "kind" in prompt
+
+
+def test_kind_is_validated_and_defaults_to_endpoint() -> None:
+    from trialguard.extract import _validate_payload
+
+    payload = {"outcomes": [{"measure": "x", "quote": "q", "section": "results"}]}
+    outcomes = _validate_payload(payload)
+    assert outcomes[0].kind == "endpoint"
