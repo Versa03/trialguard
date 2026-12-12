@@ -328,7 +328,7 @@ def test_row_label_normalization_covers_male_female_and_time_units():
     assert descriptors.reported_as_baseline(outcomes, paper(table)) == {"S1", "S2", "S3"}
 
 
-def test_categorical_block_matches_registered_description_and_rejects_generic_categories():
+def test_categorical_block_rows_never_excuse_a_measure_named_elsewhere():
     table = (
         "Table 1 Demographic characteristics\n\n"
         "| Variable | Value |\n"
@@ -346,7 +346,7 @@ def test_categorical_block_matches_registered_description_and_rejects_generic_ca
         sec("Preferred exercise", TIME_FRAME, sid="S1", description="Choose cycling, running, or swimming."),
         sec("Comorbidity", TIME_FRAME, sid="S2", description="Presence of primary or secondary conditions."),
     ]
-    assert descriptors.reported_as_baseline(outcomes, paper(table)) == {"S1"}
+    assert descriptors.reported_as_baseline(outcomes, paper(table)) == set()
 
 
 def test_uninformative_time_frames_still_respect_primary_effect_and_results_table_guards():
@@ -381,7 +381,7 @@ def test_uninformative_time_frames_do_not_excuse_non_descriptor_from_prose_only(
     assert descriptors.reported_as_baseline(outcomes, paper(sections=[section])) == set()
 
 
-def test_demographic_paragraph_in_results_excuses_sex_while_blocking_dropouts_and_weight():
+def test_demographic_prose_never_excuses_sex_or_weight():
     sec_good = PaperSection(
         name="results",
         text=(
@@ -403,7 +403,7 @@ def test_demographic_paragraph_in_results_excuses_sex_while_blocking_dropouts_an
         sec("Sex", TIME_FRAME, sid="S1"),
         sec("Weight", TIME_FRAME, sid="S2"),
     ]
-    assert descriptors.reported_as_baseline(outcomes, paper(sections=[sec_good])) == {"S1"}
+    assert descriptors.reported_as_baseline(outcomes, paper(sections=[sec_good])) == set()
     assert descriptors.reported_as_baseline(outcomes, paper(sections=[sec_dropout])) == set()
     assert descriptors.reported_as_baseline(outcomes, paper(sections=[sec_adverse])) == set()
 
@@ -428,7 +428,7 @@ def test_adversarial_tables_stay_rejected_even_with_uninformative_time_frames(ta
     assert descriptors.reported_as_baseline(outcomes, paper(table)) == set()
 
 
-def test_categorical_block_requires_matching_header_and_terminates_before_normal_rows():
+def test_categorical_blocks_never_excuse_measures_named_by_their_categories():
     cancer_table = (
         "Table 1 Baseline characteristics\n\n"
         "| Variable | Value |\n"
@@ -470,7 +470,7 @@ def test_categorical_block_requires_matching_header_and_terminates_before_normal
             ],
             paper(modality_table),
         )
-        == {"S2"}
+        == set()
     )
 
     bleed_table = (
@@ -502,6 +502,9 @@ def test_categorical_block_requires_matching_header_and_terminates_before_normal
         ("Sex", "3. Results.\n\nPatient data showed 50% of men and 40% of women responded favorably."),
         ("Age", "3. Results.\n\nIn demographic data, age >= 65 achieved 60% remission."),
         ("Sex", "3. Results.\n\nAmong patient characteristics, 12 men and 10 women were hospitalized."),
+        ("Sex", "3. Results.\n\nOf the 40 women and 30 men enrolled, 12 discontinued."),
+        ("Age", "3. Results.\n\nMean age was 62 years among patients who discontinued."),
+        ("Sex", "3. Results.\n\nOut of the six subjects, 50% were men and the other 50% women."),
     ],
 )
 def test_results_and_event_prose_do_not_excuse_sex_or_age(measure, text):
@@ -509,7 +512,7 @@ def test_results_and_event_prose_do_not_excuse_sex_or_age(measure, text):
     assert descriptors.reported_as_baseline(outcomes, paper(sections=[PaperSection(name="results", text=text)])) == set()
 
 
-def test_demographic_composition_in_results_excuses_sex_and_age():
+def test_demographic_composition_prose_does_not_excuse_sex_or_age():
     section = PaperSection(
         name="results",
         text=(
@@ -522,7 +525,7 @@ def test_demographic_composition_in_results_excuses_sex_and_age():
         sec("Sex", TIME_FRAME, sid="S1"),
         sec("Age", TIME_FRAME, sid="S2"),
     ]
-    assert descriptors.reported_as_baseline(outcomes, paper(sections=[section])) == {"S1", "S2"}
+    assert descriptors.reported_as_baseline(outcomes, paper(sections=[section])) == set()
 
 
 def test_min_max_does_not_collide_with_minutes():
