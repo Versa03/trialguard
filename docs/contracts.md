@@ -22,7 +22,7 @@ def fetch_registry(nct_id: str, client: httpx.Client, publication_date: date | N
 ## paper (FR-3) → `trialguard/paper.py`
 
 ```python
-def parse_jats(xml: str) -> Paper                       # Europe PMC fullTextXML, source="oa_xml"
+def parse_jats(xml: str) -> Paper                       # JATS body, source="oa_xml"
 def parse_pdf(data: bytes) -> Paper                      # pypdfium2 text + pdfplumber tables as Markdown rows, source="pdf"
 def abstract_only(abstract: str) -> Paper                # source="abstract_only"
 def fetch_oa_paper(pmcid: str, client: httpx.Client) -> Paper | None
