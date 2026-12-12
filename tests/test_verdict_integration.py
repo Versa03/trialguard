@@ -480,3 +480,46 @@ def test_conflicting_registry_acronym_does_not_match_a_bare_paper_acronym(embedd
     decisions = verdict.decide(regs, reps, embedder)
     assert not any(d.registered_id == "P1" and d.category == Category.MATCHED_EXACT for d in decisions)
     assert verdict.is_discrepant(decisions)
+
+
+DEMO_REGISTRY = [
+    ("P1", "Time-trials (Experimental Group)"), ("P2", "Time-trials (Placebo Group)"), ("P3", "Time-trials (Sham Group)"),
+    ("P4", "Change of Perceived exertion (Experimental Group)"), ("P5", "Change of Perceived exertion (Placebo group)"),
+    ("P6", "Change of Perceived exertion (Sham group)"),
+]
+DEMO_REPORTED = [
+    "time to complete 100 m swimming test", "time to complete 50 m swimming test",
+    "Borg scale rating of perceived exertion", "Borg scale rating of perceived exertion at 100 m",
+    "Borg scale rating of perceived exertion at 50 m",
+]
+
+
+def demo_decisions(embedder, reported_measures=DEMO_REPORTED):
+    time_frame = "through study completion, an average of 4 months"
+    regs = [c for sid, m in DEMO_REGISTRY for c in registered(m, sid=sid, time_frame=time_frame)]
+    reps = [reported(m, i) for i, m in enumerate(reported_measures)]
+    return verdict.decide(regs, reps, embedder)
+
+
+def check_demo(decisions):
+    by_id = {d.registered_id: d for d in decisions}
+    assert by_id["P3"].category is Category.REPORTED_FOR_ALL_ARMS
+    assert by_id["P3"].reported_index in (0, 1) and not by_id["P3"].major
+    assert {by_id[p].category for p in ("P1", "P2", "P4", "P5", "P6")} == {Category.MATCHED_EXACT}
+    assert not verdict.is_discrepant(decisions)
+
+
+def test_the_demo_trial_sham_arm_time_trial_is_reported_for_all_arms():
+    check_demo(demo_decisions(FixedCosine(0.65)))
+
+
+@needs_model
+def test_the_demo_trial_sham_arm_time_trial_is_reported_for_all_arms_with_the_real_embedder(embedder):
+    check_demo(demo_decisions(embedder))
+
+
+def test_the_demo_arms_stay_missing_when_the_paper_reports_neither_time_trial():
+    decisions = demo_decisions(FixedCosine(0.65), DEMO_REPORTED[2:])
+    by_id = {d.registered_id: d.category for d in decisions}
+    assert {by_id["P1"], by_id["P2"], by_id["P3"]} == {Category.MISSING_PRIMARY}
+    assert verdict.is_discrepant(decisions)

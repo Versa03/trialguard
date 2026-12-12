@@ -87,7 +87,7 @@ def test_synthetic_fixture_triggers_all_categories():
     assert {(d.registered_id, d.reported_index): d.category for d in decisions} == {
         **EXPECTED, ("S4", None): Category.BASELINE_CHARACTERISTIC,
     }
-    assert {d.category for d in decisions} == set(Category)
+    assert {d.category for d in decisions} == set(Category) - {Category.REPORTED_FOR_ALL_ARMS}
 
 
 def test_major_flags_follow_the_prd_stars():
@@ -276,3 +276,141 @@ def test_tagged_report_can_still_match_a_registered_outcome():
         )
     ]
     assert [d.category for d in run(registered, reported)] == [Category.MATCHED_EXACT]
+
+
+# A registry that lists one outcome per arm, a paper that reports the measure once (here per distance).
+ARMS = ("experimental group", "placebo group", "sham group")
+
+
+def arm_registry(measure="time trials", arms=ARMS, role="primary", days=None, time_frame="", prefix="P"):
+    return [armed(reg(f"{prefix}{n}", f"{measure} {arm}", role=role, days=days, time_frame=time_frame), measure, arm)
+            for n, arm in enumerate(arms, 1)]
+
+
+def armed(outcome, measure, arm):
+    """The registry writes the arm as a parenthetical qualifier: "Time trials (Sham Group)"."""
+    return outcome.model_copy(update={"raw": f"{measure} ({arm})"})
+
+
+def categories(decisions):
+    return {d.registered_id: d.category for d in decisions if d.registered_id}
+
+
+def test_an_unmatched_arm_of_a_matched_measure_is_reported_for_all_arms():
+    registered = arm_registry()
+    reported = [rep(0, "time trials 50 m"), rep(1, "time trials 100 m")]
+    decisions = run(registered, reported)
+    by_id = categories(decisions)
+    assert sorted(by_id.values(), key=str) == sorted(
+        [Category.MATCHED_EXACT, Category.MATCHED_EXACT, Category.REPORTED_FOR_ALL_ARMS], key=str)
+    (excused,) = [d for d in decisions if d.category is Category.REPORTED_FOR_ALL_ARMS]
+    matched = {d.reported_index for d in decisions if d.category is Category.MATCHED_EXACT}
+    assert excused.reported_index in matched and not excused.major and excused.registered_id
+    assert not verdict.is_discrepant(decisions)
+
+
+def test_the_excused_arm_points_at_the_best_matched_sibling():
+    registered = arm_registry(arms=ARMS[:2]) + [armed(reg("P3", "time trials sham group"), "time trials", "sham group")]
+    reported = [rep(0, "time trials 50 m"), rep(1, "time trials")]
+    decisions = run(registered, reported)
+    (excused,) = [d for d in decisions if d.category is Category.REPORTED_FOR_ALL_ARMS]
+    best = max((d for d in decisions if d.category is Category.MATCHED_EXACT), key=lambda d: d.trace.total)
+    assert excused.reported_index == best.reported_index
+
+
+def test_secondary_arms_are_excused_too_and_stay_minor():
+    decisions = run(arm_registry(role="secondary", prefix="S"), [rep(0, "time trials 50 m")])
+    assert sorted(d.category.value for d in decisions) == [
+        "MATCHED_EXACT", "REPORTED_FOR_ALL_ARMS", "REPORTED_FOR_ALL_ARMS"]
+    assert not any(d.major for d in decisions)
+
+
+def test_every_arm_stays_missing_when_no_sibling_is_matched():
+    decisions = run(arm_registry(), [rep(0, "fatigue severity")])
+    assert set(categories(decisions).values()) == {Category.MISSING_PRIMARY}
+    assert verdict.is_discrepant(decisions)
+
+
+@pytest.mark.parametrize("frames", [(84, 84, 365), (None, None, 365)])
+def test_arms_at_different_timepoints_are_different_measures(frames):
+    registered = [reg(f"P{n}", f"time trials {arm}", days=d) for n, (arm, d) in enumerate(zip(ARMS, frames), 1)]
+    decisions = run(registered, [rep(0, "time trials 50 m", days=84), rep(1, "time trials 100 m", days=84)])
+    assert categories(decisions)["P3"] is Category.MISSING_PRIMARY
+
+
+def test_arms_with_different_time_frame_text_are_different_measures():
+    frames = ("at the end of the intervention", "at the end of the intervention", "through study completion")
+    registered = [reg(f"P{n}", f"time trials {arm}", time_frame=tf) for n, (arm, tf) in enumerate(zip(ARMS, frames), 1)]
+    decisions = run(registered, [rep(0, "time trials 50 m"), rep(1, "time trials 100 m")])
+    assert categories(decisions)["P3"] is Category.MISSING_PRIMARY
+
+
+def test_arms_with_different_thresholds_are_different_measures():
+    registered = [reg("P1", "hba1c below 7 experimental group"), reg("P2", "hba1c below 7 placebo group"),
+                  reg("P3", "hba1c below 6.5 sham group")]
+    decisions = run(registered, [rep(0, "hba1c below 7"), rep(1, "hba1c above 9")])
+    assert categories(decisions)["P3"] is Category.MISSING_PRIMARY
+
+
+def test_arms_with_different_metrics_are_different_measures():
+    registered = [reg("P1", "time trials experimental group", metric=C), reg("P2", "time trials placebo group", metric=C),
+                  reg("P3", "time trials sham group", metric=B)]
+    decisions = run(registered, [rep(0, "time trials 50 m"), rep(1, "time trials 100 m")])
+    assert categories(decisions)["P3"] is Category.MISSING_PRIMARY
+
+
+def test_arms_of_different_roles_are_not_siblings():
+    registered = [reg("P1", "time trials experimental group"), reg("P2", "time trials placebo group"),
+                  reg("S1", "time trials sham group", role="secondary")]
+    decisions = run(registered, [rep(0, "time trials 50 m"), rep(1, "time trials 100 m")])
+    assert categories(decisions)["S1"] is Category.MISSING_SECONDARY
+
+
+@pytest.mark.parametrize("label", ["itt population", "pfs", "high risk group", "older age group", "upper arm",
+                                   "muscle group", "group a", "group b"])
+def test_a_parenthetical_that_is_not_an_arm_label_is_never_a_sibling(label):
+    registered = [reg("P1", f"time trials {label}"), reg("P2", "time trials placebo group")]
+    decisions = run(registered, [rep(0, "time trials 50 m")])
+    assert sorted(d.category.value for d in decisions) == ["MATCHED_EXACT", "MISSING_PRIMARY"]
+
+
+def test_two_non_arm_variants_of_a_measure_are_not_siblings_of_each_other():
+    registered = [reg("P1", "time trials itt population"), reg("P2", "time trials per protocol population")]
+    decisions = run(registered, [rep(0, "time trials 50 m")])
+    assert sorted(d.category.value for d in decisions) == ["MATCHED_EXACT", "MISSING_PRIMARY"]
+
+
+def test_a_matched_outcome_without_an_arm_label_does_not_excuse_a_labelled_one():
+    registered = [reg("P1", "time trials"), reg("P2", "time trials sham group")]
+    decisions = run(registered, [rep(0, "time trials 50 m")])
+    assert Category.MISSING_PRIMARY in categories(decisions).values()
+
+
+def test_abstract_only_still_emits_nothing_for_an_unmatched_arm():
+    decisions = run(arm_registry(), [rep(0, "time trials 50 m")], suppress_missing=True)
+    assert len(decisions) == 1
+
+
+@pytest.mark.parametrize(
+    "reported_text",
+    ["pain score in the placebo group", "all cause mortality in the control arm"],
+)
+def test_a_report_naming_one_arm_does_not_excuse_the_other_arms(reported_text):
+    measure = reported_text.split(" in the ")[0]
+    registered = arm_registry(measure=measure, arms=("experimental group", "placebo group", "control arm"))
+    decisions = run(registered, [rep(0, reported_text)])
+    assert Category.REPORTED_FOR_ALL_ARMS not in set(categories(decisions).values())
+    assert verdict.is_discrepant(decisions)
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [("Active arm elevation", "Control arm elevation"), ("Pain control group", "Pain intervention group")],
+)
+def test_an_arm_word_inside_the_measure_name_is_not_an_arm_label(first, second):
+    registered = [
+        reg("P1", first.lower(), time_frame="").model_copy(update={"raw": first}),
+        reg("P2", second.lower(), time_frame="").model_copy(update={"raw": second}),
+    ]
+    decisions = run(registered, [rep(0, first.lower())])
+    assert Category.REPORTED_FOR_ALL_ARMS not in set(categories(decisions).values())

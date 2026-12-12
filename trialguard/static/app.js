@@ -25,6 +25,7 @@ const CATEGORY_LABEL = {
   NEW_SECONDARY: "New · secondary",
   REPORTED_NON_ENDPOINT: "Reported · non-endpoint",
   BASELINE_CHARACTERISTIC: "Baseline characteristic",
+  REPORTED_FOR_ALL_ARMS: "Reported · all arms together",
 };
 
 const SOURCE_LABEL = {
@@ -209,6 +210,7 @@ function reportedCell(result, decision) {
   if (!rep) return `<span class="sub">—</span>`;
   const o = rep.outcome || {};
   const subs = [];
+  if (decision.category === "REPORTED_FOR_ALL_ARMS") subs.push("one report for all arms, shared with the matched sibling arm");
   if (o.metric) subs.push(`metric: ${esc(o.metric)}`);
   if (o.timepoint_raw) subs.push(`timepoint: ${esc(o.timepoint_raw)}`);
   subs.push(`role: ${esc(o.reported_role || "unspecified")}`);

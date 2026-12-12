@@ -35,6 +35,7 @@ def test_app_js_labels_every_category(client) -> None:
         "NEW_SECONDARY",
         "REPORTED_NON_ENDPOINT",
         "BASELINE_CHARACTERISTIC",
+        "REPORTED_FOR_ALL_ARMS",
     ):
         assert category in response.text
 
