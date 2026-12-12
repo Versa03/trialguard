@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 350" width="1160" height="350" role="img" aria-labelledby="title desc">
+  <title id="title">TrialGuard Architecture Pipeline</title>
+  <desc id="desc">Left-to-right pipeline: Input (Web UI, REST, MCP) to Resolve, splitting to Registry (ClinicalTrials.gov) and Paper text, with Blind LLM extraction marked as the only LLM step, converging at Canonicalize, then Match + Verdict (deterministic pure Python), to Report.</desc>
+  <defs>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .title { font-size: 13.5px; font-weight: 700; fill: #0f172a; }
+      .sub { font-size: 11px; font-weight: 400; fill: #334155; }
+      .badge-text { font-size: 9.5px; font-weight: 700; letter-spacing: 0.4px; fill: #ffffff; }
+      .pill-text { font-size: 10px; font-weight: 600; fill: #475569; }
+      .legend-text { font-size: 11px; font-weight: 500; fill: #334155; }
+      .box { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.5; rx: 10; }
+      .box-llm { fill: #fffbeb; stroke: #d97706; stroke-width: 2; rx: 10; }
+      .box-det { fill: #ecfdf5; stroke: #059669; stroke-width: 2; rx: 10; }
+      .box-out { fill: #eff6ff; stroke: #2563eb; stroke-width: 1.5; rx: 10; }
+      .arrow { fill: none; stroke: #64748b; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+      .arrow-bypass { fill: none; stroke: #0284c7; stroke-width: 1.75; stroke-dasharray: 5 4; stroke-linecap: round; stroke-linejoin: round; }
+      .arrow-det { fill: none; stroke: #059669; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    </style>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#64748b"/>
+    </marker>
+    <marker id="arr-sky" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0284c7"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#059669"/>
+    </marker>
+  </defs>
+
+  <!-- Subtle outer canvas so the diagram stays crisp on both GitHub light and dark themes -->
+  <rect x="2" y="2" width="1156" height="346" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Top header bar -->
+  <text x="24" y="30" class="font" font-size="13" font-weight="700" fill="#0f172a">TrialGuard Pipeline</text>
+  <text x="156" y="30" class="font" font-size="11.5" fill="#64748b">Blind extraction separated from deterministic outcome-switching judgement</text>
+
+  <!-- Step 1: Input -->
+  <g transform="translate(20, 118)">
+    <rect width="112" height="92" class="box"/>
+    <text x="56" y="29" text-anchor="middle" class="font title">Input</text>
+    <text x="56" y="49" text-anchor="middle" class="font sub">Web UI</text>
+    <text x="56" y="65" text-anchor="middle" class="font sub">REST /api/audit</text>
+    <text x="56" y="81" text-anchor="middle" class="font sub">MCP /mcp</text>
+  </g>
+
+  <!-- Arrow: Input -> Resolve -->
+  <line x1="132" y1="164" x2="156" y2="164" class="arrow" marker-end="url(#arr-slate)"/>
+
+  <!-- Step 2: Resolve -->
+  <g transform="translate(158, 118)">
+    <rect width="112" height="92" class="box"/>
+    <text x="56" y="29" text-anchor="middle" class="font title">Resolve</text>
+    <text x="56" y="49" text-anchor="middle" class="font sub">NCT · PMID</text>
+    <text x="56" y="65" text-anchor="middle" class="font sub">DOI · PMCID</text>
+    <text x="56" y="81" text-anchor="middle" class="font sub">CT.gov + EPMC</text>
+  </g>
+
+  <!-- Fork arrows: Resolve -> Registry (top) & Paper text (bottom) -->
+  <path d="M 270 144 L 290 144 L 290 92 L 310 92" class="arrow" marker-end="url(#arr-slate)"/>
+  <path d="M 270 184 L 290 184 L 290 236 L 310 236" class="arrow" marker-end="url(#arr-slate)"/>
+
+  <!-- Step 3a (Top): Registry -->
+  <g transform="translate(312, 48)">
+    <rect width="160" height="88" class="box"/>
+    <text x="80" y="27" text-anchor="middle" class="font title">Registry (CT.gov)</text>
+    <text x="80" y="47" text-anchor="middle" class="font sub">Primary &amp; secondary</text>
+    <text x="80" y="63" text-anchor="middle" class="font sub">outcomes + time frames</text>
+    <text x="80" y="79" text-anchor="middle" class="font sub">Registration drift flags</text>
+  </g>
+
+  <!-- Bypass arrow: Registry -> Canonicalize (never enters LLM) -->
+  <path d="M 472 92 L 690 92 L 690 144 L 708 144" class="arrow-bypass" marker-end="url(#arr-sky)"/>
+  <g transform="translate(502, 79)">
+    <rect width="166" height="24" rx="12" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="1"/>
+    <text x="83" y="15.5" text-anchor="middle" class="font" font-size="10" font-weight="600" fill="#0369a1">Blind boundary · never sent to LLM</text>
+  </g>
+
+  <!-- Step 3b (Bottom): Paper text -->
+  <g transform="translate(312, 186)">
+    <rect width="160" height="100" class="box"/>
+    <text x="80" y="26" text-anchor="middle" class="font title">Paper text</text>
+    <text x="80" y="46" text-anchor="middle" class="font sub">PDF (pypdfium2 + pdfplumber)</text>
+    <text x="80" y="62" text-anchor="middle" class="font sub">Europe PMC OA XML</text>
+    <text x="80" y="78" text-anchor="middle" class="font sub">NCBI author manuscript</text>
+    <text x="80" y="93" text-anchor="middle" class="font sub">else abstract-only</text>
+  </g>
+
+  <!-- Arrow: Paper text -> LLM extraction -->
+  <line x1="472" y1="236" x2="498" y2="236" class="arrow" marker-end="url(#arr-slate)"/>
+
+  <!-- Step 4 (Bottom): LLM extraction (ONLY LLM STEP) -->
+  <g transform="translate(500, 174)">
+    <rect width="176" height="114" class="box-llm"/>
+    <rect x="34" y="-11" width="108" height="20" rx="10" fill="#d97706"/>
+    <text x="88" y="2.5" text-anchor="middle" class="font badge-text">ONLY LLM STEP</text>
+    <text x="88" y="28" text-anchor="middle" class="font title">LLM extraction</text>
+    <text x="88" y="48" text-anchor="middle" class="font sub">Blind structured JSON</text>
+    <text x="88" y="64" text-anchor="middle" class="font sub">Fuzzy quote align (&gt;=92)</text>
+    <text x="88" y="80" text-anchor="middle" class="font sub">3-sample majority consensus</text>
+    <text x="88" y="99" text-anchor="middle" class="font" font-size="10" font-weight="600" fill="#b45309">Never decides verdicts</text>
+  </g>
+
+  <!-- Arrow: LLM extraction -> Canonicalize -->
+  <path d="M 676 236 L 690 236 L 690 184 L 708 184" class="arrow" marker-end="url(#arr-slate)"/>
+
+  <!-- Step 5: Canonicalize -->
+  <g transform="translate(710, 114)">
+    <rect width="128" height="100" class="box"/>
+    <text x="64" y="27" text-anchor="middle" class="font title">Canonicalize</text>
+    <text x="64" y="47" text-anchor="middle" class="font sub">Synonyms &amp; acronyms</text>
+    <text x="64" y="63" text-anchor="middle" class="font sub">Timepoints &amp; metrics</text>
+    <text x="64" y="79" text-anchor="middle" class="font sub">Composites &amp; vetoes</text>
+    <text x="64" y="93" text-anchor="middle" class="font sub">(pure Python)</text>
+  </g>
+
+  <!-- Arrow: Canonicalize -> Match + Verdict -->
+  <line x1="838" y1="164" x2="862" y2="164" class="arrow-det" marker-end="url(#arr-emerald)"/>
+
+  <!-- Step 6: Match + Verdict (DETERMINISTIC PURE PYTHON) -->
+  <g transform="translate(864, 102)">
+    <rect width="154" height="124" class="box-det"/>
+    <rect x="8" y="-11" width="138" height="20" rx="10" fill="#059669"/>
+    <text x="77" y="2.5" text-anchor="middle" class="font badge-text">DETERMINISTIC · PYTHON</text>
+    <text x="77" y="28" text-anchor="middle" class="font title">Match + Verdict</text>
+    <text x="77" y="48" text-anchor="middle" class="font sub">Pooled Hungarian</text>
+    <text x="77" y="64" text-anchor="middle" class="font sub">Token F1 + bge-small</text>
+    <text x="77" y="80" text-anchor="middle" class="font sub">Conflict &amp; cutoff vetoes</text>
+    <text x="77" y="96" text-anchor="middle" class="font sub">Pure-Python rules</text>
+    <text x="77" y="114" text-anchor="middle" class="font" font-size="10" font-weight="600" fill="#047857">Byte-identical verdicts</text>
+  </g>
+
+  <!-- Arrow: Match + Verdict -> Report -->
+  <line x1="1018" y1="164" x2="1040" y2="164" class="arrow-det" marker-end="url(#arr-emerald)"/>
+
+  <!-- Step 7: Report -->
+  <g transform="translate(1042, 114)">
+    <rect width="98" height="100" class="box-out"/>
+    <text x="49" y="27" text-anchor="middle" class="font title">Report</text>
+    <text x="49" y="47" text-anchor="middle" class="font sub">Verdict &amp; diffs</text>
+    <text x="49" y="63" text-anchor="middle" class="font sub">Quote cards</text>
+    <text x="49" y="79" text-anchor="middle" class="font sub">Score trace</text>
+    <text x="49" y="93" text-anchor="middle" class="font sub">JSON · MD</text>
+  </g>
+
+  <!-- Legend footer -->
+  <g transform="translate(24, 314)">
+    <rect x="0" y="0" width="14" height="14" rx="3" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="20" y="11" class="font legend-text">Deterministic I/O &amp; normalization</text>
+
+    <rect x="234" y="0" width="14" height="14" rx="3" fill="#fffbeb" stroke="#d97706" stroke-width="1.75"/>
+    <text x="254" y="11" class="font legend-text">Only LLM step (blind extraction)</text>
+
+    <rect x="462" y="0" width="14" height="14" rx="3" fill="#ecfdf5" stroke="#059669" stroke-width="1.75"/>
+    <text x="482" y="11" class="font legend-text">Deterministic pure-Python verdict engine</text>
+
+    <line x1="744" y1="7" x2="772" y2="7" class="arrow-bypass"/>
+    <text x="780" y="11" class="font legend-text">Registry bypasses LLM</text>
+  </g>
+</svg>
