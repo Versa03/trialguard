@@ -2061,6 +2061,12 @@ def test_compare_surfaces_selection_and_budget_stop_per_arm(
     assert "| Trials not run | 0 | 2 |" in out
 
 
+def test_an_arm_reported_for_all_arms_is_scored_as_reported():
+    decisions = [SimpleNamespace(category="REPORTED_FOR_ALL_ARMS", registered_id="P3")]
+    assert runner._registered_predictions(decisions) == {"P3": "MATCHED_EXACT"}
+    assert runner._coarse_category("MATCHED_EXACT") == "REPORTED"
+
+
 def test_a_baseline_characteristic_is_scored_as_not_reported():
     decisions = [
         SimpleNamespace(category="BASELINE_CHARACTERISTIC", registered_id="S1"),
