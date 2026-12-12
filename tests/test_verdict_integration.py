@@ -615,7 +615,7 @@ def test_a_comparison_that_changes_or_names_the_measure_is_not_stripped(stated, 
     [
         "time 100 m test (Friedman comparison across groups)",
         "time 100 m test, Friedman test",
-        "time 100 m test (Group A vs. B)",
+        "time 100 m test (Friedman, p = 0.003)",
         "time 100 m test comparison between groups",
         "time 100 m test (Wilcoxon signed-rank)",
         "time 100 m test (one-way ANOVA)",
@@ -623,6 +623,61 @@ def test_a_comparison_that_changes_or_names_the_measure_is_not_stripped(stated, 
 )
 def test_a_pure_analysis_annotation_is_stripped(stated):
     assert verdict.same_measure(reported(stated), reported("time 100 m test"))
+
+
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("response rate vs placebo group", "response rate vs active group"),
+        ("pain (placebo group)", "pain (treatment group)"),
+        ("HbA1c at 12 weeks", "HbA1c at 24 weeks"),
+        ("change from baseline to week 12 in HbA1c", "change from baseline to week 24 in HbA1c"),
+        ("response rate vs Group B", "response rate vs Group C"),
+        ("response rate (Group A vs. Group B)", "response rate (Group A vs. Group C)"),
+        ("response rate (Group A vs. B)", "response rate (Group A vs. C)"),
+        ("response rate vs group 1", "response rate vs group 2"),
+        ("time to complete 100 m swimming test", "time to complete 100 m running test"),
+        ("time to complete 100 m running test", "time 100 m test"),
+    ],
+)
+def test_differing_arm_labels_timepoints_or_trial_kinds_are_not_one_measure(a, b):
+    assert not verdict.same_measure(reported(a), reported(b))
+    assert not verdict.same_measure(reported(b), reported(a))
+
+
+@pytest.mark.parametrize(
+    "stated",
+    [
+        "response rate (Friedman comparison across groups)",
+        "response rate comparison between groups",
+        "response rate, comparison across groups",
+        "response rate (Kruskal-Wallis, p = 0.02)",
+    ],
+)
+def test_an_unlabelled_group_comparison_is_still_an_analysis_annotation(stated):
+    assert verdict.same_measure(reported(stated), reported("response rate"))
+
+
+def test_a_swimming_test_is_still_the_same_measure_as_the_bare_timed_test():
+    assert verdict.same_measure(reported("time to complete 50 m swimming test"), reported("time 50 m test"))
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "reps",
+    [
+        ["response rate vs placebo group", "response rate vs active group"],
+        ["pain (placebo group)", "pain (treatment group)"],
+        ["HbA1c at 12 weeks", "HbA1c at 24 weeks"],
+        ["response rate vs Group B", "response rate vs Group C"],
+        ["response rate (Group A vs. Group B)", "response rate (Group A vs. Group C)"],
+        ["time to complete 100 m swimming test", "time to complete 100 m running test"],
+    ],
+)
+def test_two_reports_that_differ_in_arm_timepoint_or_kind_are_never_absorbed(embedder, reps):
+    stem = {"response": "Response rate", "pain": "Pain", "HbA1c": "HbA1c", "time": "Time-trials"}[reps[0].split()[0]]
+    decisions = verdict.decide(registered(stem), [reported(m, i) for i, m in enumerate(reps)], embedder)
+    assert all(d.absorbed == () for d in decisions)
 
 
 def test_a_stat_test_name_inside_a_named_scale_is_kept():

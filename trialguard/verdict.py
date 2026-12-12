@@ -121,7 +121,7 @@ COMPARISON_TIMED_TRIAL = re.compile(
     r"\btime trials?\b"
     r"|\btime(?: to complete)?(?: (?:the|a|an))? (?P<num>\d+(?:\.\d+)?) ?"
     r"(?P<unit>km|m|kilometers?|kilometres?|meters?|metres?|yards?|miles?)\b"
-    r"(?: (?:[a-z]+ ){0,2}(?:test|trial|race))?"
+    r"(?: (?:swim(?:ming)? )?(?:test|trial|race))?"
 )
 # Words that only say what kind of thing was measured; two reports sharing nothing but these are not one measure.
 GENERIC_MEASURE_TOKENS = frozenset(
@@ -274,18 +274,27 @@ def _timed_trial_detail(match: re.Match[str]) -> str:
     return f" timedtrial {match.group('num')} {DISTANCE_UNIT[match.group('unit')]} "
 
 
+def _timepoint_token(match: re.Match[str]) -> str:
+    days = canon.timepoint_days(match.group(0))
+    return f" tp{'x'.join(map(str, days))} " if days else match.group(0)
+
+
 def _comparison_words(o: CanonicalOutcome) -> tuple[str, ...]:
     """Ordered content words for deciding whether two reports state the same measure.
 
-    Read from the canonical text, so registry acronyms are expanded, with the analysis annotation already removed.
+    Read from the canonical text with only the analysis annotation removed, so registry acronyms are expanded.
+    Arm labels and timepoint phrases stay: a report for the placebo group is not one for the active group, and
+    "at 12 weeks" is not "at 24 weeks" even when no timepoint field was extracted. A timepoint phrase becomes a
+    token of its length in days, so "12 weeks" and "84 days" agree.
     """
     text = COMPARISON_TIMED_TRIAL.sub(_timed_trial_detail, o.restatement_text or o.text)
     text = AGREED_ELISIONS.sub("", text)
+    text = FRAMING.sub(" ", TIMEPOINT.sub(_timepoint_token, text))
     stop = canon._stopwords() - RELATIONAL_WORDS
     framing = FRAMING_TOKENS - RELATIONAL_WORDS
     return tuple(
         word
-        for word in (canon._singular(token) for token in matching_text(text).split())
+        for word in (canon._singular(token) for token in text.split())
         if word and word not in stop and word not in framing
     )
 

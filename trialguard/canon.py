@@ -697,17 +697,23 @@ _ANALYSIS_VOCABULARY = frozenset(
 )
 
 
+_ARM_WORDS = frozenset({"group", "groups", "arm", "arms", "cohort", "cohorts"})
+
+
 def _is_analysis(text: str) -> bool:
     marked = _STAT_NAME.sub(" statisticaltest ", text.lower())
     words = re.findall(r"[a-z]+|\d+(?:\.\d+)?", marked)
     if not words or not (_ANALYSIS_TRIGGER.search(marked) or "statisticaltest" in words):
         return False
-    # Group labels and p-values ("Group A vs. B", "Friedman, p = 0.003") are numbers and letters; on their own
-    # ("week 12 vs 24") they compare timepoints, which is not an analysis annotation.
-    labelled = "statisticaltest" in words or bool({"group", "groups", "arm", "arms", "cohort", "cohorts"} & set(words))
-    return all(
-        w in _ANALYSIS_VOCABULARY or (labelled and (len(w) == 1 or w[0].isdigit())) for w in words
-    )
+    # A group, arm or cohort followed by a label ("vs Group B", "Group A vs. Group C", "arm 1") names the arms being
+    # compared, which says which report this is, not how it was analysed. Without a label ("comparison across groups")
+    # it is plain analysis vocabulary.
+    if any(w in _ARM_WORDS and nxt != "p" and (len(nxt) == 1 or nxt[0].isdigit()) for w, nxt in zip(words, words[1:])):
+        return False
+    # P-values ("Friedman, p = 0.003") are numbers; on their own ("week 12 vs 24") they compare timepoints, which is
+    # not an analysis annotation.
+    labelled = "statisticaltest" in words or bool(_ARM_WORDS & set(words))
+    return all(w in _ANALYSIS_VOCABULARY or (labelled and w[0].isdigit()) for w in words)
 
 
 def strip_analysis(measure: str) -> str:
