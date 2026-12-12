@@ -1,4 +1,10 @@
 {
+ "10.1001/jama.2015.12402": {
+  "pmid": "26444879",
+  "pmcid": "",
+  "journal": "JAMA",
+  "pub_date": "2015-10-01"
+ },
  "10.1001/jama.2015.13043": {
   "pmid": "26501533",
   "pmcid": "",
@@ -130,6 +136,18 @@
   "pmcid": "",
   "journal": "The New England journal of medicine",
   "pub_date": "2015-10-01"
+ },
+ "10.1056/nejmoa1507643": {
+  "pmid": "26412456",
+  "pmcid": "PMC5705936",
+  "journal": "The New England journal of medicine",
+  "pub_date": "2015-09-27"
+ },
+ "10.1056/nejmoa1509139": {
+  "pmid": "26550795",
+  "pmcid": "",
+  "journal": "The New England journal of medicine",
+  "pub_date": "2015-11-09"
  },
  "10.1056/nejmoa1510016": {
   "pmid": "26406150",

@@ -1520,3 +1520,45 @@ def test_pred_discrepant_only_counts_primaries_with_a_gold_row(
         embedder=None,
     )
     assert result["per_trial"][0]["pred_discrepant"] is False
+
+
+def test_trial_stability_uses_the_coarse_prediction_for_compare_trials(
+    tmp_path: Path,
+) -> None:
+    # The fine result.discrepant flips between runs, but the coarse prediction is
+    # stable (the only MISSING_PRIMARY is on a registered id without a gold row),
+    # so trial_stability must be 1.0.
+    _write_gold(
+        tmp_path,
+        [_trial_row("NCT1", source="compare", discrepant="0")],
+        [_outcome_row("NCT1", "P1", "primary", "REPORTED")],
+    )
+    calls = {"n": 0}
+
+    def fake(nct, *, client, llm, embedder, pdf=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _result(
+                nct,
+                [
+                    _decision("MATCHED_EXACT", "P1"),
+                    _decision("MISSING_PRIMARY", "P2", major=True),
+                ],
+                discrepant=True,
+            )
+        return _result(
+            nct,
+            [_decision("MATCHED_EXACT", "P1"), _decision("MATCHED_EXACT", "P2")],
+            discrepant=False,
+        )
+
+    result = runner.run(
+        runner.Config(
+            split="dev", out=tmp_path / "out.json", bench_dir=tmp_path, runs=2
+        ),
+        audit_fn=fake,
+        client=None,
+        llm=None,
+        embedder=None,
+    )
+    assert result["metrics"]["trial_stability"] == 1.0

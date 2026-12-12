@@ -45,6 +45,7 @@ from bench.make_template import (
 )
 from trialguard import canon
 from trialguard.paper import fetch_oa_paper
+from trialguard.verdict import timepoints_agree
 
 TOOL_UA = "TrialGuard/0.1 (research tool)"
 EUROPEPMC_SEARCH = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
@@ -54,6 +55,14 @@ MAPPING_THRESHOLD = 0.50
 MAPPING_FILENAME = "mapping.csv"
 ID_CACHE_FILENAME = "id_cache.json"
 RETRY_ATTEMPTS = 3
+# COMPare writes a few titles/links that no DOI lookup can match. A pinned DOI keeps
+# the paper attached (and therefore citable) instead of failing silently.
+PINNED_DOIS = {
+    # Master sheet title is misspelled ("...Respiratory FailureA Randomized...") and
+    # the link is a non-DOI JAMA articleid URL; this is the JAMA RCT COMPare assessed
+    # (PMID 26444879), confirmed by trialguard.registry.resolve("NCT01915719").
+    "NCT01915719": "10.1001/jama.2015.12402",
+}
 MAPPING_HEADER = (
     "study",
     "nct_id",
@@ -94,8 +103,12 @@ _MONTHS = {
 }
 
 _BRACKET = re.compile(r"\[[^\]]*\]")
+# Only parentheses that actually carry a time value are time frames; "(Symptom
+# Free Days)" is part of the outcome name, not a parenthesis to drop.
 _PAREN_TIME = re.compile(
-    r"\([^)]*\b(?:hours?|days?|weeks?|months?|years?|follow[\s-]?up|time[\s-]?point|baseline)\b[^)]*\)",
+    r"\([^)]*(?:\d+(?:\.\d+)?\s*(?:hours?|days?|weeks?|months?|years?)"
+    r"|(?:hours?|days?|weeks?|months?|years?)\s*\d"
+    r"|follow[\s-]?up|time[\s-]?point|baseline)[^)]*\)",
     re.I,
 )
 _TRAILING_TIME = re.compile(
@@ -107,6 +120,34 @@ _TRAILING_TIME = re.compile(
     r"\b[^.;]*$",
     re.I,
 )
+# A bare trailing "<n> <unit>" ("Overall survival 24 months") is a timepoint, not
+# part of the outcome name.
+_TRAILING_BARE_TIME = re.compile(
+    r"\s+\d+(?:\.\d+)?\s*(?:hours?|days?|weeks?|months?|years?)\s*$",
+    re.I,
+)
+# Time frames that describe an analysis boundary rather than a study timepoint:
+# a row assessed at "24 months" must not be vetoed against a paper/registry that
+# reports an event count or a data cutoff ("approximately 29 months").
+_CUTOFF_TIME = re.compile(
+    r"\b(?:approximately|approx\.?|up\s+to|cut[\s-]?off|data\s+cut|interim|"
+    r"event[\s-]driven|end\s+of\s+(?:the\s+)?study|deaths?|analysis)\b",
+    re.I,
+)
+# COMPare writes "at one year of age"; the registry often uses digits, so parse
+# spelled-out counts before feeding the timepoint parser.
+_NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+}
+_NUMBER_WORD_TIME = re.compile(
+    r"\b(" + "|".join(_NUMBER_WORDS) + r")\b"
+    r"(?=\s+(?:hours?|days?|weeks?|months?|years?)\b)",
+    re.I,
+)
+# Study periods ("Part 2", "Phase II") disambiguate otherwise identical outcomes.
+_PERIOD = re.compile(r"\b(part|phase)\s*(1|2|3|4|i{1,3}|iv)\b", re.I)
+_ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4}
 _WHITESPACE = re.compile(r"\s+")
 
 
@@ -323,12 +364,32 @@ def strip_timepoints(text: str) -> str:
     cleaned = _BRACKET.sub(" ", text or "")
     cleaned = _PAREN_TIME.sub(" ", cleaned)
     cleaned = _TRAILING_TIME.sub("", cleaned)
+    cleaned = _TRAILING_BARE_TIME.sub("", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned.rstrip(" .,;:")
 
 
+def _row_variants(text: str) -> list[str]:
+    """Representations of a COMPare measure to score against.
+
+    Sheets are ``<measure> [ Time Frame: ... ] <optional text>``. Sometimes the
+    bracket is followed by a definition that just restates the measure, and
+    sometimes it carries the real outcome ("Efficacy... [12 weeks] The proportion
+    of patients with SVR12..."). Score the full text and also the head before the
+    first bracket, so neither layout is penalised.
+    """
+    variants = [text or ""]
+    if "[" in (text or ""):
+        head = text.split("[", 1)[0].strip()
+        if head and head != (text or "").strip():
+            variants.append(head)
+    return variants
+
+
 # "Number of participants with..." framing is shared by nearly every registered
 # outcome, so it must not lift an otherwise weak match over the threshold.
+# "cause"/"due" are causal boilerplate: without them "Death due to cardiovascular
+# causes" shares "cause mortality" with "All-cause Mortality" and maps to it.
 _FRAMING_TOKENS = frozenset(
     {
         "patient",
@@ -339,6 +400,11 @@ _FRAMING_TOKENS = frozenset(
         "percent",
         "number",
         "count",
+        "cause",
+        "due",
+        "outcome",
+        "report",
+        "reported",
     }
 )
 # One side is routinely a verbose restatement of the other, but containment is only
@@ -351,6 +417,18 @@ _CONTAINMENT_FLOOR = 0.80
 _SVR_PHRASE = re.compile(r"\bsustained\s+virolog(?:ic|ical)\s+responses?\b", re.I)
 _SVR_NUMBER = re.compile(r"\bsvr\s*[- ]?(\d{1,2})\b", re.I)
 _SVR_WEEKS = re.compile(r"\bsvr\s+(?:at\s+)?(\d{1,2})\s*(?:weeks?|wks?)\b", re.I)
+
+
+# Abbreviations that both the sheets and CT.gov spell out differently.
+_AUC_PHRASE = re.compile(r"\bauc\s*\(?0\)?\s*[- ]?\s*t?\b|\bauc\b", re.I)
+_WHO_PHRASE = re.compile(r"\bworld\s+health\s+organi[sz]ation\b", re.I)
+
+
+def _normalise_abbreviations(text: str) -> str:
+    """Expand abbreviations that CT.gov spells out, so the concepts match."""
+    text = _normalise_svr(text)
+    text = _AUC_PHRASE.sub("area under curve", text)
+    return _WHO_PHRASE.sub("WHO", text)
 
 
 def _normalise_svr(text: str) -> str:
@@ -366,7 +444,7 @@ def _svr_numbers(text: str) -> set[int]:
 
 
 def _tokens(text: str) -> frozenset[str]:
-    cleaned = _normalise_svr(strip_timepoints(text))
+    cleaned = _normalise_abbreviations(strip_timepoints(text))
     tokens = set(canon._tokens(canon._canonical_text(cleaned)))
     # strip_timepoints drops the trailing "(SVR4)" / "(SVR12)" clause; the
     # timepoint abbreviation is a real, discriminating token.
@@ -379,12 +457,87 @@ def _svr_tokens(tokens: Iterable[str]) -> frozenset[str]:
 
 
 def timepoints(text: str) -> frozenset[int]:
-    """Explicit timepoints in days, including SVR4/SVR12/SVR24 abbreviations."""
-    cleaned = _BRACKET.sub(" ", text or "")
+    """Explicit timepoints in days, including SVR4/SVR12/SVR24 abbreviations.
+
+    Bracketed time frames are real timepoints, so the brackets are unwrapped rather
+    than dropped: ``[week 13]`` and ``[ Time Frame: Week 13 ]`` both parse to week 13.
+    """
+    cleaned = (text or "").replace("[", " ").replace("]", " ")
+    cleaned = _NUMBER_WORD_TIME.sub(
+        lambda match: str(_NUMBER_WORDS[match.group(1).lower()]), cleaned
+    )
     # "Baseline"/"Day 1" is a reference point, not a contradicting timepoint.
     days = {day for day in canon.timepoint_days(cleaned) if day > 1}
     days.update(7 * number for number in _svr_numbers(text))
     return frozenset(days)
+
+
+def _is_cutoff_timepoint(text: str) -> bool:
+    """Whether a time frame marks an analysis boundary / event count, not a study visit."""
+    return bool(_CUTOFF_TIME.search(text or ""))
+
+
+def _timepoint_distance(left: frozenset[int], right: frozenset[int]) -> float:
+    """Closest agreeing pair distance, for breaking ties between equal scores."""
+    if not left or not right:
+        return 0.0
+    distances = [
+        abs(a - b)
+        for a in left
+        for b in right
+        if timepoints_agree(a, b)
+    ]
+    return min(distances) if distances else 0.0
+
+
+def _period_labels(text: str) -> set[tuple[str, int]]:
+    """Study period labels such as ('part', 2) or ('phase', 1)."""
+    labels: set[tuple[str, int]] = set()
+    for match in _PERIOD.finditer(text or ""):
+        raw = match.group(2).lower()
+        number = int(raw) if raw.isdigit() else _ROMAN.get(raw)
+        if number:
+            labels.add((match.group(1).lower(), number))
+    return labels
+
+
+# Light stemming for the only inflection that broke recall ("survival" vs
+# "survive"): two tokens match when they share a 5+ character prefix and differ by
+# at most two trailing characters. Short words are excluded so "pain" never matches
+# "painting" and a single shared token can never carry a mapping.
+def _same_letter(left: str, right: str) -> bool:
+    # British/American spelling varies between "colonisation"/"colonization",
+    # "organisation"/"organization"; s and z carry the same information here.
+    return left == right or {left, right} == {"s", "z"}
+
+
+def _prefix_match(left: str, right: str) -> bool:
+    if left == right:
+        return True
+    if len(left) < 6 or len(right) < 6:
+        return False
+    limit = min(len(left), len(right))
+    common = 0
+    while common < limit and _same_letter(left[common], right[common]):
+        common += 1
+    return common >= 5 and len(left) - common <= 2 and len(right) - common <= 2
+
+
+_SINGLE_TOKEN_CAP = 0.49
+
+
+def _shared_tokens(a: frozenset[str], b: frozenset[str]) -> int:
+    """Number of matched token pairs, counting exact and light-stem matches."""
+    exact = a & b
+    matched = len(exact)
+    remaining_b = sorted(b - exact)
+    for left in sorted(a - exact):
+        for right in remaining_b:
+            if _prefix_match(left, right):
+                remaining_b.remove(right)
+                matched += 1
+                break
+    return matched
 
 
 def similarity(left: str, right: str) -> float:
@@ -392,16 +545,24 @@ def similarity(left: str, right: str) -> float:
 
     Token F1 is the base score. Containment (shared / smaller side) lifts it when
     one side restates the other, but only when the shorter side is nearly fully
-    covered. Rows sharing an SVR timepoint token (SVR4/SVR12/SVR24) are the same
-    outcome expressed with different wording and score at least 0.9.
+    covered. A single shared content token is capped below the mapping threshold so
+    boilerplate never reaches it. Rows sharing an SVR timepoint token
+    (SVR4/SVR12/SVR24) are the same outcome expressed with different wording and
+    score at least 0.9.
     """
     a, b = _tokens(left), _tokens(right)
-    f1 = canon._token_f1(a, b)
+    shared = _shared_tokens(a, b)
+    f1 = 2 * shared / (len(a) + len(b)) if shared else 0.0
     if len(a) >= 2 and len(b) >= 2:
-        shared = len(a & b)
         containment = shared / min(len(a), len(b))
         if containment >= _CONTAINMENT_FLOOR:
             f1 = max(f1, 0.95 * containment)
+    if shared < 2 and shared == len(a) == len(b) == 1 and a == b:
+        # An identical one-word outcome ("Function" vs "Function") is the same
+        # outcome; only a *partial* single-token overlap is boilerplate noise.
+        f1 = 1.0
+    elif shared < 2:
+        f1 = min(f1, _SINGLE_TOKEN_CAP)
     if _svr_numbers(left) & _svr_numbers(right):
         f1 = max(f1, 0.90)
     return f1
@@ -420,24 +581,79 @@ def map_sheet(
         if row.role not in ("primary", "secondary") or row.status == "removed":
             continue
         row_timepoints = timepoints(row.text)
+        row_is_cutoff = _is_cutoff_timepoint(row.text)
+        row_periods = _period_labels(row.text)
+        variants = _row_variants(row.text)
         candidates = [item for item in registered if item["role"] == row.role]
-        best_score = 0.0
+
+        # Score the measure title first; the description is only a fallback for a
+        # candidate whose title does not reach the threshold, and is discounted so
+        # an incidental description mention cannot steal a clean title match. Each
+        # representation of the row (full text, head before the time frame) is tried.
+        scored: list[tuple[dict[str, str], float, float]] = []
+        for item in candidates:
+            measure_score = max(
+                similarity(variant, item["measure"]) for variant in variants
+            )
+            description_score = (
+                0.85
+                * max(similarity(variant, item["description"]) for variant in variants)
+                if item.get("description")
+                else 0.0
+            )
+            scored.append((item, measure_score, description_score))
+
+        title_matches = [entry for entry in scored if entry[1] >= MAPPING_THRESHOLD]
+        if title_matches:
+            pool = title_matches
+            use_description = False
+        else:
+            pool = scored
+            use_description = True
+
         best: dict[str, str] | None = None
-        for item in sorted(candidates, key=lambda entry: entry["registered_id"]):
-            if row_timepoints:
-                outcome_timepoints = timepoints(
-                    " ".join((item["time_frame"], item["measure"]))
+        best_key: tuple[float, float, float] | None = None
+        best_score = 0.0
+        for item, measure_score, description_score in pool:
+            score = (
+                max(measure_score, description_score)
+                if use_description
+                else measure_score
+            )
+            outcome_text = f"{item['time_frame']} {item['measure']}"
+            outcome_timepoints = timepoints(outcome_text)
+            outcome_periods = _period_labels(outcome_text)
+            if (
+                row_timepoints
+                and outcome_timepoints
+                and not row_is_cutoff
+                and not _is_cutoff_timepoint(item["time_frame"])
+                and not any(
+                    timepoints_agree(a, b)
+                    for a in row_timepoints
+                    for b in outcome_timepoints
                 )
-                if outcome_timepoints and not (row_timepoints & outcome_timepoints):
-                    # A row at 4 weeks cannot answer an outcome measured at Week 24.
-                    continue
-            score = similarity(row.text, item["measure"])
-            if item["description"]:
-                # CT.gov often registers a generic measure ("Primary Efficacy
-                # Endpoint") and states the real outcome in the description.
-                score = max(score, similarity(row.text, item["description"]))
-            if score > best_score:
-                best_score, best = score, item
+            ):
+                # A definite row timepoint and a definite outcome timepoint that
+                # disagree beyond tolerance cannot answer each other: hard veto.
+                continue
+            if (
+                row_periods
+                and outcome_periods
+                and not any(
+                    kind == other_kind and number == other_number
+                    for kind, number in row_periods
+                    for other_kind, other_number in outcome_periods
+                )
+            ):
+                # A row in Part 2 cannot answer the Part 1 version of an outcome.
+                continue
+            distance = _timepoint_distance(row_timepoints, outcome_timepoints)
+            # Break ties by title score, then by the closest agreeing timepoint
+            # (never by registered id / alphabetically).
+            key = (score, measure_score, -distance)
+            if best_key is None or key > best_key:
+                best_key, best_score, best = key, score, item
         if best is not None and best_score >= MAPPING_THRESHOLD:
             mapped.append(
                 MappedRow(
@@ -915,6 +1131,9 @@ def import_compare(
             # Already pinned: do not re-derive the DOI from Crossref/Europe PMC on a
             # rerun, so the import stays offline and reproducible.
             doi, doi_source = previous_doi[nct_id], "cached"
+        elif nct_id in PINNED_DOIS:
+            # Pinned titles/links that no DOI lookup can resolve: skip the network.
+            doi, doi_source = PINNED_DOIS[nct_id], "pinned"
         else:
             doi, doi_source = resolve_doi_fn(client, links, title, journal, year)
         ids = ids_for(doi) if doi else {}

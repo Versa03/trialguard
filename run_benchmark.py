@@ -672,18 +672,21 @@ def run(
         registered = _registered_predictions(first.decisions)
         coarse = trial.get("source") == COARSE_SOURCE
         pred_counts = _predicted_counts(first.decisions, registered)
-        if coarse:
-            # COMPare's trial-level verdict is "was any primary outcome missing?",
-            # but gold_discrepant only sees outcomes that have a gold row. Keep the
-            # prediction symmetric: a MISSING_PRIMARY on an unlabelled registered
-            # outcome must not manufacture a false positive.
-            gold_ids = {row["registered_id"] for row in outcomes}
-            pred_discrepant = any(
-                registered.get(registered_id) == "MISSING_PRIMARY"
-                for registered_id in gold_ids
-            )
-        else:
-            pred_discrepant = bool(first.discrepant)
+        # COMPare's trial-level verdict is "was any primary outcome missing?", but
+        # gold_discrepant only sees outcomes that have a gold row. Keep the
+        # prediction symmetric: a MISSING_PRIMARY on an unlabelled registered
+        # outcome must not manufacture a false positive.
+        gold_ids = {row["registered_id"] for row in outcomes}
+
+        def trial_discrepant(result: Any, predictions: dict[str, str]) -> bool:
+            if coarse:
+                return any(
+                    predictions.get(registered_id) == "MISSING_PRIMARY"
+                    for registered_id in gold_ids
+                )
+            return bool(result.discrepant)
+
+        pred_discrepant = trial_discrepant(first, registered)
 
         if _label(first.paper_source) == "abstract_only":
             abstract_only.append(
@@ -706,7 +709,13 @@ def run(
 
         for index, result in enumerate(results):
             run_outcome_maps[index].update(_outcome_keys(nct_id, result.decisions))
-            run_trial_maps[index][nct_id] = "DISCREPANT" if result.discrepant else "CONSISTENT"
+            # Compare trials use the coarse prediction for stability too, so a
+            # MISSING_PRIMARY on an unlabelled registered outcome (or a differing
+            # fine verdict) does not register as an unstable trial.
+            run_pred = trial_discrepant(result, _registered_predictions(result.decisions))
+            run_trial_maps[index][nct_id] = (
+                "DISCREPANT" if run_pred else "CONSISTENT"
+            )
 
         aligned_flags.extend(bool(getattr(item, "aligned", False)) for item in first.reported)
         record: dict[str, Any] = {

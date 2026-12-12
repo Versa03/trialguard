@@ -284,7 +284,9 @@ def test_mapping_scores_the_registered_description_as_well_as_the_measure() -> N
     mapped, unmapped = ic.map_sheet(sheet, "NCT01623180", registered)
     assert unmapped == []
     assert [row.registered_id for row in mapped] == ["P1", "P2"]
-    assert all(row.score >= 0.9 for row in mapped)
+    # The generic titles do not reach the threshold, so the description fallback
+    # (discounted) carries these; it still maps both primaries.
+    assert all(row.score >= ic.MAPPING_THRESHOLD for row in mapped)
 
 
 def test_svr_timepoint_tokens_map_to_svr_and_a_contradicting_timepoint_does_not() -> None:
@@ -665,3 +667,279 @@ def test_fetch_compare_is_idempotent_and_records_unavailable(tmp_path: Path) -> 
     refreshed = fc.fetch_compare(tmp_path, client, refresh=True)
     assert refreshed.downloaded == ["1"]
     assert len(calls) > first_calls
+
+
+# --- regression tests for the review findings ----------------------------
+#
+# Each of these is a small, network-free fixture that reproduces one review
+# example. The golden test at the end checks the real committed CSVs.
+
+
+def _sheet(study: str, rows: list[tuple[str, str, str]]) -> ic.CompareSheet:
+    return ic.CompareSheet(
+        study=study,
+        registry_id="NCT00000000",
+        trial_link="",
+        title="",
+        journal="",
+        publication_date="",
+        rows=[ic.CompareRow(text=t, role=r, status=s) for t, r, s in rows],
+    )
+
+
+def test_measure_title_beats_an_incidental_description_mention() -> None:
+    # NCT01163032: only S3's *description* mentions daytime sleep, but S5's title
+    # is the daytime-sleep outcome. The title match must win.
+    registered = _registered_full(
+        [
+            (
+                "S3",
+                "secondary",
+                "Proportion of Responders With a Combined Sleep/Wake Response "
+                "for LQ-nTST (>= 90 Minutes) and UQ-dTSD (<= 90 Minutes)",
+                "6 months",
+                "The sleep/wake response is the combined improvement in nighttime "
+                "sleep duration and daytime sleep duration.",
+            ),
+            (
+                "S5",
+                "secondary",
+                "Average Upper Quartile of Days of Subjective Daytime Sleep "
+                "Duration (UQ-dTSD)",
+                "6 months",
+                "",
+            ),
+        ]
+    )
+    sheet = _sheet(
+        "19A",
+        [
+            (
+                "Subjective average total daytime sleep "
+                "[ Time Frame: Weeks 3-6 and 23-26 ]",
+                "secondary",
+                "missing",
+            )
+        ],
+    )
+    mapped, _ = ic.map_sheet(sheet, "NCT01163032", registered)
+    assert [row.registered_id for row in mapped] == ["S5"]
+
+
+def test_hcv_lloq_row_maps_to_lloq_not_virologic_failure_or_svr() -> None:
+    # NCT02201901/40: both "Virologic Failure" and "SVR4 and SVR24" mention
+    # "HCV RNA < LLOQ" only in their descriptions.
+    registered = _registered_full(
+        [
+            ("S1", "secondary", "Percentage of Participants With SVR at 4 and 24 Weeks "
+             "After Discontinuation of Therapy (SVR4 and SVR24)", "Posttreatment Weeks 4 and 24",
+             "SVR4 and SVR24 were defined as HCV RNA < LLOQ at 4 and 24 weeks after therapy."),
+            ("S2", "secondary", "Percentage of Participants With HCV RNA < LLOQ at Weeks "
+             "1, 2, 4, 6, 8, 10, and 12", "Weeks 1, 2, 4, 6, 8, 10, and 12", ""),
+            ("S4", "secondary", "Percentage of Participants With Virologic Failure",
+             "Up to Posttreatment Week 24",
+             "On-treatment virologic failure: HCV RNA >= LLOQ after previously < LLOQ while "
+             "on treatment."),
+        ]
+    )
+    sheet = _sheet(
+        "50",
+        [("Proportion of participants with HCV RNA < LLOQ on treatment "
+          "[ Time Frame: Up to 8 weeks ]", "secondary", "missing")],
+    )
+    mapped, _ = ic.map_sheet(sheet, "NCT02201901", registered)
+    assert [row.registered_id for row in mapped] == ["S2"]
+
+
+def test_a_single_shared_content_token_does_not_map() -> None:
+    # "Pain" vs "Proportion of Users of Pain Medication" shares only "pain".
+    pain = _registered_full(
+        [("S6", "secondary", "Proportion of Users of Pain Medication", "12 months", "")]
+    )
+    mapped, unmapped = ic.map_sheet(
+        _sheet("01", [("Pain [ Time Frame: 12 months ]", "secondary", "missing")]),
+        "NCT01410409",
+        pain,
+    )
+    assert mapped == [] and [row.text for row in unmapped] == [
+        "Pain [ Time Frame: 12 months ]"
+    ]
+
+    # "Death due to cardiovascular causes" shares only "mortality" with all-cause.
+    mortality = _registered_full(
+        [("S1", "secondary", "Number of Participants With All-cause Mortality", "6 years", "")]
+    )
+    mapped, _ = ic.map_sheet(
+        _sheet("37", [("Death due to cardiovascular causes", "secondary", "reported")]),
+        "NCT01206062",
+        mortality,
+    )
+    assert mapped == []
+
+
+def test_bracketed_week_timepoint_selects_the_matching_phase() -> None:
+    # NCT02053493: Phase I is Week 7, Phase II is Week 13; the row is [week 13].
+    registered = _registered_full(
+        [
+            ("S1", "secondary", "Six Minute Walk Distance (Phase I)", "Week 7", ""),
+            ("S2", "secondary", "Six Minute Walk Distance (Phase II)", "Week 13", ""),
+        ]
+    )
+    mapped, _ = ic.map_sheet(
+        _sheet("31", [("Change in 6 minute walk distance [week 13]", "secondary", "reported")]),
+        "NCT02053493",
+        registered,
+    )
+    assert [row.registered_id for row in mapped] == ["S2"]
+
+
+def test_timepoint_tolerance_treats_24_months_and_2_years_as_equal() -> None:
+    registered = _registered_full(
+        [("P1", "primary", "Proportion in remission", "2 years", "")]
+    )
+    mapped, _ = ic.map_sheet(
+        _sheet("26", [("Proportion in remission [ Time Frame: 24 months ]", "primary", "reported")]),
+        "NCT01030809",
+        registered,
+    )
+    assert [row.registered_id for row in mapped] == ["P1"]
+
+
+def test_analysis_cutoff_does_not_veto_the_only_good_match() -> None:
+    # CheckMate 057: COMPare says 24 months, CT.gov reports an event-driven cutoff.
+    registered = _registered_full(
+        [
+            (
+                "P1",
+                "primary",
+                "Overall Survival (OS) Time in Months for All Randomized Participants "
+                "at Primary Endpoint",
+                "Randomization until 413 deaths, up to March 2015 (approximately 29 months)",
+                "",
+            )
+        ]
+    )
+    mapped, _ = ic.map_sheet(
+        _sheet("03", [("Overall survival 24 months", "primary", "reported")]),
+        "NCT01673867",
+        registered,
+    )
+    assert [row.registered_id for row in mapped] == ["P1"]
+
+
+def test_light_stemming_matches_survival_and_survive() -> None:
+    # NCT01372748: "survival"/"survive" must match without letting short tokens.
+    registered = _registered_full(
+        [
+            (
+                "P1",
+                "primary",
+                "Number of Participants Who Survive From the Time of Cardiac Arrest "
+                "to Hospital Discharge",
+                "",
+                "",
+            )
+        ]
+    )
+    mapped, _ = ic.map_sheet(
+        _sheet("36", [("Survival to hospital discharge", "primary", "reported")]),
+        "NCT01372748",
+        registered,
+    )
+    assert [row.registered_id for row in mapped] == ["P1"]
+    # The stemmer must not match a short token that is merely a prefix.
+    assert ic._prefix_match("pain", "painting") is False
+
+
+def test_part_label_disambiguates_part_1_and_part_2() -> None:
+    registered = _registered_full(
+        [
+            ("S7", "secondary", "Bleeding score during Part 1", "Part 1", ""),
+            ("S13", "secondary", "Bleeding score during Part 2", "Part 2", ""),
+        ]
+    )
+    mapped, _ = ic.map_sheet(
+        _sheet("09", [("Bleeding score during Part 2", "secondary", "reported")]),
+        "NCT01520909",
+        registered,
+    )
+    assert [row.registered_id for row in mapped] == ["S13"]
+
+
+def test_auc_abbreviation_expands_to_area_under_the_curve() -> None:
+    tokens = ic._tokens("AUC0-t of viral load")
+    assert {"area", "under", "curve"} <= tokens
+    assert "auc0" not in tokens
+
+
+def test_svr_timepoint_abbreviation_is_a_token() -> None:
+    assert "svr12" in ic._tokens("SVR12")
+
+
+# --- golden check against the real committed CSVs ------------------------
+
+
+def _gold_outcomes() -> dict[tuple[str, str], dict[str, str]]:
+    root = Path(__file__).resolve().parents[1] / "bench"
+    rows = list(csv.DictReader((root / "gold_outcomes.csv").open(encoding="utf-8")))
+    return {(row["nct_id"], row["registered_id"]): row for row in rows}
+
+
+def _gold_trials() -> dict[str, dict[str, str]]:
+    root = Path(__file__).resolve().parents[1] / "bench"
+    rows = list(csv.DictReader((root / "gold_trials.csv").open(encoding="utf-8")))
+    return {row["nct_id"]: row for row in rows}
+
+
+def _mapping_rows() -> list[dict[str, str]]:
+    root = Path(__file__).resolve().parents[1] / "bench" / "compare"
+    return list(csv.DictReader((root / "mapping.csv").open(encoding="utf-8")))
+
+
+def test_committed_mapping_matches_the_reviewed_labels() -> None:
+    outcomes = _gold_outcomes()
+
+    def category(nct: str, rid: str) -> str | None:
+        row = outcomes.get((nct, rid))
+        return row["gold_category"] if row else None
+
+    # Descriptions must not steal matches.
+    assert category("NCT01163032", "S5") == "MISSING_SECONDARY"
+    assert category("NCT01163032", "S3") is None
+    assert category("NCT02201901", "S2") == "MISSING_SECONDARY"
+    assert category("NCT02201940", "S2") == "MISSING_SECONDARY"
+
+    # Single-token framing overlap must not create a label.
+    assert category("NCT01410409", "S6") is None
+    assert category("NCT01206062", "S1") == "REPORTED"
+
+    # Timepoints: brackets and tolerance.
+    for rid in ("S2", "S5", "S7", "S9"):
+        assert category("NCT02053493", rid) == "REPORTED"
+    assert category("NCT01290874", "S7") == "REPORTED"
+    assert "NCT01673867" in _gold_trials()
+    assert category("NCT01673867", "P1") == "REPORTED"
+
+    # Light stemming.
+    assert category("NCT01372748", "P1") == "REPORTED"
+
+    mapping = _mapping_rows()
+
+    def mapped_to(nct: str, fragment: str) -> set[str]:
+        return {
+            row["registered_id"]
+            for row in mapping
+            if row["nct_id"] == nct and fragment.lower() in row["compare_text"].lower()
+            and row["registered_id"]
+        }
+
+    assert mapped_to("NCT01410409", "Pain [") == set()
+    assert mapped_to("NCT01206062", "Death due to cardiovascular") == set()
+    assert mapped_to("NCT01163032", "Subjective average total daytime") == {"S5"}
+    assert mapped_to("NCT02201901", "HCV RNA < LLOQ on treatment") == {"S2"}
+    assert mapped_to("NCT01372748", "Survival to hospital discharge") == {"P1"}
+
+    # The unresolved paper is pinned to its verified DOI/PMID.
+    trials = _gold_trials()
+    assert trials["NCT01915719"]["doi"] == "10.1001/jama.2015.12402"
+    assert trials["NCT01915719"]["pmid"] == "26444879"
