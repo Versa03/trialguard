@@ -1,9 +1,11 @@
+import json
 import os
+from pathlib import Path
 
 import pytest
 
-from trialguard import canon, verdict
-from trialguard.models import AlignedOutcome, Category, ExtractedOutcome, RegisteredOutcome
+from trialguard import canon, pipeline, registry, verdict
+from trialguard.models import AlignedOutcome, Category, ExtractedOutcome, Paper, RegisteredOutcome, ResolvedIds, Usage
 
 needs_model = pytest.mark.skipif(not os.environ.get("TRIALGUARD_EMBED_TESTS"), reason="loads the ONNX model")
 
@@ -364,3 +366,49 @@ def test_a_copy_whose_metric_contradicts_the_registry_does_not_lend_its_role(emb
     reps = [reported("stroke", 0), reported("time to first stroke", 1, "secondary", metric="time to event")]
     decisions = verdict.decide(registered("Proportion of patients with stroke"), reps, embedder)
     assert categories(decisions) == [("P1", 0, Category.MATCHED_EXACT), (None, 1, Category.NEW_SECONDARY)]
+
+
+@needs_model
+def test_nct03876145_ohss_rate_matches_registered_ohss_not_duration_of_stimulation(embedder, monkeypatch):
+    monkeypatch.setenv("TRIALGUARD_EXTRACT_SAMPLES", "1")
+    fixture = Path(__file__).parent / "fixtures" / "registry" / "ctgov_NCT03876145.json"
+    record = registry.parse_study(json.loads(fixture.read_text(encoding="utf-8")), None)
+    ids = ResolvedIds(nct_id=record.nct_id)
+    extracted = (
+        AlignedOutcome(
+            outcome=ExtractedOutcome(
+                measure="OHSS rate",
+                metric="rate",
+                reported_role="secondary",
+                quote="The secondary outcomes included OHSS rate.",
+                section="methods",
+            ),
+            quote_score=100.0,
+            quote_start=0,
+            quote_end=42,
+        ),
+        AlignedOutcome(
+            outcome=ExtractedOutcome(
+                measure="duration of ovarian stimulation",
+                metric="mean",
+                reported_role="unspecified",
+                quote="There was a significant difference regarding duration of OS.",
+                section="results",
+            ),
+            quote_score=100.0,
+            quote_start=50,
+            quote_end=110,
+        ),
+    )
+    monkeypatch.setattr(pipeline, "resolve", lambda identifier, client: ids)
+    monkeypatch.setattr(pipeline, "fetch_registry", lambda nct, client, date: record)
+    monkeypatch.setattr(pipeline, "load_paper", lambda ids, client, pdf: Paper(source="oa_xml", text="x", sections=(), tables=()))
+    monkeypatch.setattr(pipeline, "extract", lambda paper, llm: (extracted, Usage()))
+
+    result = pipeline.audit(record.nct_id, client=None, llm=None, embedder=embedder)
+    by_reg = {d.registered_id: d for d in result.decisions if d.registered_id is not None}
+    assert by_reg["S1"].category == Category.MATCHED_EXACT
+    assert by_reg["S1"].reported_index == 0
+    assert by_reg["S1"].trace.base == pytest.approx(1.0)
+    assert by_reg["P2"].category == Category.MISSING_PRIMARY
+    assert (None, 1, Category.NEW_SECONDARY) in categories(result.decisions)

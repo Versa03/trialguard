@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from importlib import resources
 from typing import Any
@@ -293,6 +294,32 @@ def _inline_acronym_definitions(*texts: str) -> dict[str, str]:
             if long_form and not re.search(rf"(?<![A-Za-z0-9]){re.escape(acronym)}(?![A-Za-z0-9])", long_form):
                 definitions[acronym] = long_form
     return definitions
+
+
+def registry_acronym_definitions(outcomes: Sequence[RegisteredOutcome]) -> dict[str, str]:
+    """Acronym -> long form defined across a trial's registered measures and descriptions."""
+    # Scan outcome measures before descriptions so explicit outcome titles take
+    # precedence over incidental parentheticals in another outcome's prose.
+    return _inline_acronym_definitions(
+        *(o.measure.strip() for o in outcomes),
+        *(o.description.strip() for o in outcomes),
+    )
+
+
+def _merge_acronym_definitions(
+    own: Mapping[str, str], shared: Mapping[str, str] | None
+) -> dict[str, str]:
+    if not shared:
+        return dict(own)
+    # Curated synonyms.json acronyms always win, and an outcome's own inline
+    # definition overrides any trial-wide definition from another outcome.
+    merged = {
+        acronym: long_form
+        for acronym, long_form in shared.items()
+        if _valid_inline_acronym(acronym) and not _curated_acronym(acronym)
+    }
+    merged.update(own)
+    return merged
 
 
 def _expand_inline_acronyms(text: str, definitions: dict[str, str]) -> str:
@@ -697,7 +724,10 @@ def _is_generic_measure(measure: str) -> bool:
     return bool(tokens) and tokens <= _GENERIC_MEASURE
 
 
-def canonicalize_registered(o: RegisteredOutcome) -> tuple[CanonicalOutcome, ...]:
+def canonicalize_registered(
+    o: RegisteredOutcome,
+    acronym_definitions: Mapping[str, str] | None = None,
+) -> tuple[CanonicalOutcome, ...]:
     measure = o.measure.strip()
     description = o.description.strip()
     # Description is a fallback only: the registered measure is what the trial
@@ -707,7 +737,10 @@ def canonicalize_registered(o: RegisteredOutcome) -> tuple[CanonicalOutcome, ...
     source = measure or description
     if description and _is_generic_measure(measure):
         source = description
-    definitions = _inline_acronym_definitions(measure, description)
+    definitions = _merge_acronym_definitions(
+        _inline_acronym_definitions(measure, description),
+        acronym_definitions,
+    )
     text = _canonical_text(_expand_inline_acronyms(source, definitions))
     is_composite, components = _composite(measure=measure, description=description)
     metric = _resolve_metric(measure, description)
@@ -728,9 +761,16 @@ def canonicalize_registered(o: RegisteredOutcome) -> tuple[CanonicalOutcome, ...
     )
 
 
-def canonicalize_reported(o: AlignedOutcome, index: int) -> CanonicalOutcome:
+def canonicalize_reported(
+    o: AlignedOutcome,
+    index: int,
+    acronym_definitions: Mapping[str, str] | None = None,
+) -> CanonicalOutcome:
     measure = o.outcome.measure.strip()
-    definitions = _inline_acronym_definitions(measure, o.outcome.quote or "")
+    definitions = _merge_acronym_definitions(
+        _inline_acronym_definitions(measure, o.outcome.quote or ""),
+        acronym_definitions,
+    )
     text = _canonical_text(_expand_inline_acronyms(measure, definitions))
     is_composite, components = _composite(
         measure=measure,
